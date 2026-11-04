@@ -5,31 +5,46 @@ Script básico que compara, para cada pacote (PostgreSQL, Python, Node.js etc.):
 | Versão | De onde vem |
 |---|---|
 | **Definida** | o que o projeto adota, no arquivo `versoes.toml` |
-| **Mais recente** | [endoflife.date](https://endoflife.date), [PyPI](https://pypi.org) ou [npm](https://www.npmjs.com), consultados na hora |
+| **Mais recente (LTS)** | a LTS mais recente com suporte, consultada na hora no [endoflife.date](https://endoflife.date) |
 
-Ele emite um alerta quando a versão definida está desatualizada, sem suporte (EOL) ou perto do fim do suporte.
+Pacotes sem versão LTS (ex.: Python, PostgreSQL) aparecem como **"sem LTS"**, com um aviso.
 
 Precisa só do **Python 3.11 ou superior**, sem dependências externas.
 
-## Como usar
+## Instalação (uma vez)
 
 ```bash
-python3 verificar_versoes.py                # relatório no terminal
-python3 verificar_versoes.py --json         # saída em JSON
-python3 verificar_versoes.py -c outro.toml  # outro arquivo de configuração
+git clone https://github.com/GutoD4C/verificador-versoes.git
+cd verificador-versoes
+./instalar.sh
 ```
 
-O relatório informa a **data-base** (data e hora da consulta) e as **fontes** usadas.
+O `instalar.sh` cria o comando `verificar-versoes` em `~/.local/bin`, sem precisar de sudo.
+
+## Como usar
+
+Em qualquer pasta do terminal, rode **um único comando**:
+
+```bash
+verificar-versoes
+```
+
+Opções:
+
+```bash
+verificar-versoes --json          # saída em JSON
+verificar-versoes -c outro.toml   # outro arquivo de configuração
+```
+
+O relatório informa a **data-base** (data e hora da consulta) e as **fontes** usadas. Por padrão, ele lê o `versoes.toml` da pasta do repositório.
 
 ## Alertas
 
 | Nível | Quando |
 |---|---|
 | **CRÍTICO** | a versão definida está sem suporte (**EOL**) ou é inválida |
-| **AVISO** | a definida está atrás da LTS ou estável mais recente; o suporte acaba em menos de 180 dias; a fonte está indisponível |
+| **AVISO** | a definida está atrás da LTS mais recente; a definida não é LTS; o pacote não tem LTS; o suporte acaba em menos de 180 dias; a fonte está indisponível |
 | **INFO** | há uma correção (patch) no mesmo ciclo da versão definida |
-
-**Mais recente** é a LTS mais recente quando o produto tem LTS (ex.: Node.js). Quando não tem (ex.: Python, PostgreSQL), é a estável mais recente com suporte.
 
 ### Código de saída (para cron e CI)
 
@@ -43,13 +58,15 @@ O relatório informa a **data-base** (data e hora da consulta) e as **fontes** u
 
 ```toml
 [[pacote]]
-nome = "PostgreSQL"   # nome no relatório
-fonte = "endoflife"   # endoflife | pypi | npm
-id = "postgresql"     # slug/nome na fonte
-definida = "18"       # ciclo ("18") ou versão exata ("18.6")
+nome = "Node.js"     # nome no relatório
+fonte = "endoflife"  # endoflife | pypi | npm
+id = "nodejs"        # slug/nome na fonte
+definida = "26"      # ciclo ("26") ou versão exata ("26.13.0")
 ```
 
-Os slugs do endoflife.date estão em <https://endoflife.date/api/v1/products/>. Alguns exemplos: `python`, `postgresql`, `nodejs`, `docker-engine`, `nginx`, `redis`, `mysql`, `ubuntu`.
+Os slugs do endoflife.date estão em <https://endoflife.date/api/v1/products/>. Alguns exemplos: `python`, `postgresql`, `nodejs`, `django`, `docker-engine`, `nginx`, `redis`, `mysql`, `ubuntu`.
+
+Só o endoflife.date informa LTS. Pacotes com fonte `pypi` ou `npm` sempre aparecem como "sem LTS". Se o produto existir no endoflife.date, prefira essa fonte, como já é feito com o Django.
 
 ## Testes
 

@@ -5,12 +5,20 @@ import unittest
 from verificar_versoes import AVISO, CRITICO, INFO, OK, Ciclo, avaliar, comparar, versao
 
 HOJE = dt.date(2026, 11, 4)
-PG = [
+NODE = [
+    Ciclo((26,), (26, 13, 0), lts=True),
+    Ciclo((25,), (25, 9, 0), eol=True),
+    Ciclo((24,), (24, 22, 2), lts=True),
+    Ciclo((18,), (18, 20, 8), lts=True, eol=True, eol_data="2025-04-30"),
+]
+PG = [  # PostgreSQL não tem LTS
     Ciclo((18,), (18, 6), eol_data="2030-11-14"),
     Ciclo((16,), (16, 15), eol_data="2028-11-09"),
-    Ciclo((13,), (13, 22), eol=True, eol_data="2025-11-13"),
 ]
-NODE = [Ciclo((26,), (26, 13, 0), lts=True), Ciclo((25,), (25, 9, 0), eol=True), Ciclo((24,), (24, 22, 2), lts=True)]
+
+
+def mensagens(res):
+    return " | ".join(m for _, m in res.alertas)
 
 
 class TestVersao(unittest.TestCase):
@@ -25,36 +33,41 @@ class TestVersao(unittest.TestCase):
 
 
 class TestAvaliar(unittest.TestCase):
-    def test_definida_igual_a_mais_recente(self):
-        res = avaliar("PostgreSQL", "endoflife", "18", PG, HOJE)
+    def test_definida_na_lts_mais_recente(self):
+        res = avaliar("Node.js", "endoflife", "26", NODE, HOJE)
         self.assertEqual(res.nivel, OK)
-        self.assertEqual(res.mais_recente, (18, 6))
+        self.assertEqual(res.mais_recente, (26, 13, 0))
+
+    def test_definida_atras_da_lts_mais_recente(self):
+        res = avaliar("Node.js", "endoflife", "24", NODE, HOJE)
+        self.assertEqual(res.nivel, AVISO)
+        self.assertIn("atrás da LTS", mensagens(res))
+
+    def test_definida_nao_lts(self):
+        res = avaliar("Node.js", "endoflife", "27", NODE + [Ciclo((27,), (27, 0, 1))], HOJE)
+        self.assertIn("não é LTS", mensagens(res))
 
     def test_definida_eol(self):
-        res = avaliar("PostgreSQL", "endoflife", "13", PG, HOJE)
+        res = avaliar("Node.js", "endoflife", "18", NODE, HOJE)
         self.assertEqual(res.nivel, CRITICO)
 
-    def test_definida_atras_da_mais_recente(self):
-        res = avaliar("PostgreSQL", "endoflife", "16", PG, HOJE)
-        self.assertEqual(res.nivel, AVISO)
-
     def test_patch_disponivel_e_info(self):
-        res = avaliar("PostgreSQL", "endoflife", "18.4", PG, HOJE)
+        res = avaliar("Node.js", "endoflife", "26.10", NODE, HOJE)
         self.assertEqual(res.nivel, INFO)
 
-    def test_recomenda_lts_mais_recente(self):
-        res = avaliar("Node.js", "endoflife", "24", NODE, HOJE)
-        self.assertEqual(res.mais_recente, (26, 13, 0))
-        self.assertEqual(res.rotulo, "LTS")
+    def test_sem_lts_mostra_aviso_e_nao_tem_mais_recente(self):
+        res = avaliar("PostgreSQL", "endoflife", "18", PG, HOJE)
+        self.assertIsNone(res.mais_recente)
         self.assertEqual(res.nivel, AVISO)
+        self.assertIn("não possui versão LTS", mensagens(res))
 
     def test_fim_de_suporte_proximo(self):
-        ciclos = [Ciclo((5,), (5, 2), eol_data="2027-01-01")]
+        ciclos = [Ciclo((5,), (5, 2), lts=True, eol_data="2027-01-01")]
         res = avaliar("X", "endoflife", "5", ciclos, HOJE)
-        self.assertEqual(res.nivel, AVISO)
+        self.assertIn("termina em", mensagens(res))
 
     def test_definida_invalida(self):
-        res = avaliar("X", "endoflife", "abc", PG, HOJE)
+        res = avaliar("X", "endoflife", "abc", NODE, HOJE)
         self.assertEqual(res.nivel, CRITICO)
 
 

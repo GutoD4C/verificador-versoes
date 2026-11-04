@@ -3,7 +3,8 @@
 #
 # Campos de cada [[pacote]]:
 #   nome      Nome exibido no relatório.
-#   fonte     De onde vem a versão mais recente: "endoflife" | "pypi" | "npm".
+#   fonte     De onde vem a versão: "endoflife" | "pypi" | "npm".
+#             Só o endoflife.date informa LTS; PyPI e npm sempre aparecem como "sem LTS".
 #   id        Identificador na fonte (slug do endoflife.date ou nome do pacote).
 #             Lista de slugs: https://endoflife.date/api/v1/products/
 #   definida  Versão adotada. "18" aceita qualquer 18.x; "18.6" indica a versão exata adotada.
@@ -34,9 +35,9 @@ definida = "29"
 
 [[pacote]]
 nome = "Django"
-fonte = "pypi"
+fonte = "endoflife"
 id = "django"
-definida = "6.1"
+definida = "5.2"
 
 [[pacote]]
 nome = "TypeScript"

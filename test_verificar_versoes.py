@@ -2,8 +2,8 @@
 import datetime as dt
 import unittest
 
-from verificar_versoes import (AVISO, CATALOGO, CRITICO, INFO, OK, Ciclo, Item, avaliar, biblioteca,
-                               comparar, normalizar, pesquisar, versao)
+from verificar_versoes import (AVISO, CATALOGO, CRITICO, OK, Ciclo, Item, avaliar, comparar,
+                               normalizar, pesquisar, versao)
 
 HOJE = dt.date(2026, 11, 4)
 NODE = [
@@ -39,22 +39,40 @@ class TestAvaliar(unittest.TestCase):
         self.assertEqual(res.nivel, OK)
         self.assertEqual(res.mais_recente, (26, 13, 0))
 
-    def test_definida_atras_da_lts_mais_recente(self):
+    def test_atualizacao_grande_e_critico(self):
         res = avaliar("Node.js", "endoflife", "24", NODE, HOJE)
-        self.assertEqual(res.nivel, AVISO)
-        self.assertIn("atrás da LTS", mensagens(res))
+        self.assertEqual(res.nivel, CRITICO)
+        self.assertIn("ATUALIZAÇÃO GRANDE", mensagens(res))
 
-    def test_definida_nao_lts(self):
+    def test_definida_nao_lts_e_aviso(self):
         res = avaliar("Node.js", "endoflife", "27", NODE + [Ciclo((27,), (27, 0, 1))], HOJE)
+        self.assertEqual(res.nivel, AVISO)
         self.assertIn("não é LTS", mensagens(res))
 
     def test_definida_eol(self):
         res = avaliar("Node.js", "endoflife", "18", NODE, HOJE)
         self.assertEqual(res.nivel, CRITICO)
 
-    def test_patch_disponivel_e_info(self):
+    def test_correcao_disponivel_e_critico(self):
         res = avaliar("Node.js", "endoflife", "26.10", NODE, HOJE)
-        self.assertEqual(res.nivel, INFO)
+        self.assertEqual(res.nivel, CRITICO)
+        self.assertIn("CORREÇÃO", mensagens(res))
+
+    def test_pypi_correcao_e_critico(self):
+        ciclos = [Ciclo((2,), (2, 32, 5))]
+        res = avaliar("requests", "pypi", "2.32.3", ciclos, HOJE)
+        self.assertEqual(res.nivel, CRITICO)
+        self.assertIn("CORREÇÃO", mensagens(res))
+
+    def test_pypi_atualizacao_intermediaria_e_aviso(self):
+        ciclos = [Ciclo((2,), (2, 32, 5))]
+        res = avaliar("requests", "pypi", "2.31", ciclos, HOJE)
+        self.assertEqual(res.nivel, AVISO)
+        self.assertIn("intermediária", mensagens(res))
+
+    def test_versao_em_dia_e_ok(self):
+        res = avaliar("Node.js", "endoflife", "26.13.0", NODE, HOJE)
+        self.assertEqual(res.nivel, OK)
 
     def test_sem_lts_mostra_estavel_mais_recente(self):
         res = avaliar("PostgreSQL", "endoflife", "18", PG, HOJE)
@@ -64,8 +82,8 @@ class TestAvaliar(unittest.TestCase):
 
     def test_sem_lts_definida_atrasada(self):
         res = avaliar("PostgreSQL", "endoflife", "16", PG, HOJE)
-        self.assertEqual(res.nivel, AVISO)
-        self.assertIn("atrás da versão mais recente (18.6)", mensagens(res))
+        self.assertEqual(res.nivel, CRITICO)
+        self.assertIn("16 → 18.6", mensagens(res))
 
     def test_fim_de_suporte_proximo(self):
         ciclos = [Ciclo((5,), (5, 2), lts=True, eol_data="2027-01-01")]
@@ -78,7 +96,12 @@ class TestAvaliar(unittest.TestCase):
 
 
 class TestPesquisa(unittest.TestCase):
-    ITENS = biblioteca() + [Item("Amazon RDS for MariaDB", "endoflife", "amazon-rds-mariadb", "Serviços")]
+    ITENS = [
+        Item("MariaDB", "endoflife", "mariadb", "Bancos de dados", popular=True),
+        Item("Eclipse Temurin", "endoflife", "eclipse-temurin", "Linguagens", popular=True,
+             apelidos="temurin java openjdk jdk"),
+        Item("Amazon RDS for MariaDB", "endoflife", "amazon-rds-mariadb", "Serviços"),
+    ]
 
     def test_normaliza_acentos(self):
         self.assertEqual(normalizar("Versão ÉÇ"), "versao ec")
@@ -88,11 +111,11 @@ class TestPesquisa(unittest.TestCase):
         self.assertEqual([i.nome for i in achados], ["MariaDB", "Amazon RDS for MariaDB"])
 
     def test_pesquisa_por_id_e_varios_termos(self):
-        self.assertEqual(pesquisar("temurin", self.ITENS)[0].nome, "Java (Eclipse Temurin)")
+        self.assertEqual(pesquisar("java", self.ITENS)[0].nome, "Eclipse Temurin")
         self.assertEqual(pesquisar("rds maria", self.ITENS)[0].ident, "amazon-rds-mariadb")
 
     def test_catalogo_sem_repeticao(self):
-        chaves = [(f, i) for _c, _n, f, i, _e in CATALOGO]
+        chaves = [(f, i) for _g, f, i, _p in CATALOGO]
         self.assertEqual(len(chaves), len(set(chaves)))
 
 

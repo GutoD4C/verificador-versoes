@@ -34,8 +34,8 @@ O programa abre um menu e conduz a verificação:
 1. **Escolha como encontrar o pacote:**
    - `1` **Consultar a biblioteca**: lista com 37 pacotes mais usados, por categoria (linguagens, bancos de dados, servidores, sistemas operacionais e frameworks);
    - `2` **Pesquisar diretamente**: digite parte do nome (ex.: `maria`, `java`, `redis`). A pesquisa cobre a biblioteca e os cerca de 500 produtos do endoflife.date. Quando não acha, procura no PyPI e no npm. Use `pypi:nome` ou `npm:nome` para ir direto a uma biblioteca.
-2. **Confirme** se é aquele pacote.
-3. **Informe a versão** em uso (ex.: `16`, `3.12`, `24.1.0`).
+2. **Confirme** se é aquele pacote. Nessa tela aparecem as versões com suporte e a mais recente, consultadas online naquele momento.
+3. **Informe a versão** em uso (ex.: `16.10`, `3.12.3`, `24.1.0`).
 4. **Adicione mais** um pacote à lista, **remova** algum ou **siga** para a verificação.
 5. Veja o relatório com a versão definida, a mais recente e os alertas. Depois, escolha se quer fazer outra verificação.
 
@@ -46,6 +46,15 @@ Como deseja escolher o pacote?
   2) Pesquisar diretamente
   q) Sair
 ```
+
+### Dados sempre online
+
+Nada fica fixo no código. A cada execução, o programa busca nas fontes oficiais:
+- os nomes dos pacotes e a lista de pesquisa ([endoflife.date](https://endoflife.date), [PyPI](https://pypi.org), [npm](https://www.npmjs.com));
+- as versões com suporte, a mais recente, a LTS e o fim do suporte;
+- o exemplo de versão mostrado na pergunta.
+
+O código só guarda **quais** pacotes aparecem na biblioteca e em qual grupo. Se algum deixar de existir na fonte, ele some da lista automaticamente. Sem internet, o programa avisa e encerra.
 
 ### Sem interação (arquivo `versoes.toml`)
 
@@ -61,19 +70,22 @@ O relatório informa a **data-base** (data e hora da consulta) e as **fontes** u
 
 ## Alertas
 
-| Nível | Quando |
-|---|---|
-| **CRÍTICO** | a versão definida está sem suporte (**EOL**) ou é inválida |
-| **AVISO** | a definida está atrás da mais recente; o produto tem LTS e a definida não é LTS; o suporte acaba em menos de 180 dias; a fonte está indisponível |
-| **INFO** | há uma correção (patch) no mesmo ciclo da versão definida |
+| Nível | Quando | Exemplo |
+|---|---|---|
+| **CRÍTICO** | **atualização grande**: existe uma versão principal mais nova | PostgreSQL 16 → 18.6 |
+| **CRÍTICO** | **correção disponível** dentro da mesma versão | PostgreSQL 16.10 → 16.15 |
+| **CRÍTICO** | versão **sem suporte (EOL)** ou inválida | PostgreSQL 13 |
+| **AVISO** | atualização intermediária (PyPI/npm, ex.: 2.31 → 2.32.5); produto tem LTS e a versão não é LTS; suporte acaba em menos de 180 dias; fonte indisponível | |
+
+Para checar correções, informe a **versão completa** (ex.: `16.10`, e não só `16`).
 
 ### Código de saída (para cron e CI)
 
 | Código | Significado |
 |---|---|
-| `0` | tudo OK, ou só INFO |
+| `0` | tudo OK |
 | `1` | há AVISO |
-| `2` | há CRÍTICO (EOL ou versão inválida) |
+| `2` | há CRÍTICO (atualização grande, correção disponível, EOL ou versão inválida) |
 
 ## Configuração do modo `--arquivo` (`versoes.toml`)
 

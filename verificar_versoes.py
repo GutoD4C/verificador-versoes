@@ -12,13 +12,16 @@ Para cada pacote, compara:
   - a versão MAIS RECENTE publicada (endoflife.date, PyPI ou npm): a LTS mais
     recente quando o produto tem LTS; senão, a estável mais recente.
 
-Emite alertas de versão sem suporte (EOL), fim de suporte próximo, versão definida
-que não é LTS e versão mais nova disponível.
+Alertas:
+  CRÍTICO = sem suporte (EOL), atualização grande (versão principal nova) ou
+            correção disponível; versão inválida
+  AVISO   = atualização intermediária, definida não é LTS, fim de suporte
+            próximo, fonte indisponível
 
-Códigos de saída:
-  0 = tudo OK
-  1 = há avisos (versão mais nova disponível, definida não é LTS, fonte indisponível)
-  2 = há versão definida sem suporte (EOL) ou inválida
+Códigos de saída: 0 = tudo OK; 1 = há AVISO; 2 = há CRÍTICO.
+
+Tudo é consultado online a cada execução (endoflife.date, PyPI, npm): nada de
+versões fixas no código.
 
 Requer apenas Python 3.11+ (biblioteca padrão).
 """
@@ -200,16 +203,25 @@ def avaliar(nome: str, fonte: str, definida_txt: str, ciclos: list[Ciclo],
             if 0 <= dias <= DIAS_AVISO_EOL:
                 alerta((AVISO, f"suporte do ciclo {fmt(c_def.nome)} termina em "
                                f"{data_br(c_def.eol_data)} ({dias} dias)"))
+        # Atualização dentro do mesmo ciclo (só dá para saber com a versão completa, ex.: 16.10)
         if (c_def.ultima and len(definida) > len(c_def.nome)
                 and comparar(definida, c_def.ultima) < 0):
-            alerta((INFO, f"correção disponível no mesmo ciclo: {fmt(c_def.ultima)}"))
+            # endoflife.date: tudo dentro do ciclo é correção (ex.: PostgreSQL 18.4 -> 18.6).
+            # PyPI/npm (semver): correção = mesmo X.Y; mudança de Y é atualização intermediária.
+            semver = fonte in ("pypi", "npm")
+            n = len(c_def.nome) + 1
+            if not semver or definida[:n] == c_def.ultima[:n]:
+                alerta((CRITICO, f"CORREÇÃO disponível: {fmt(definida)} → {fmt(c_def.ultima)}"))
+            else:
+                alerta((AVISO, f"atualização intermediária disponível: "
+                               f"{fmt(definida)} → {fmt(c_def.ultima)}"))
 
-    # 2) Definida x mais recente
+    # 2) Definida x mais recente: ciclo mais novo = atualização grande
     tipo = "LTS" if res.lts else "versão"
     base = c_def.nome if c_def else definida[: len(alvo.nome)]
     if comparar(base, alvo.nome) < 0:
-        alerta((AVISO, f"versão definida {fmt(definida)} está atrás da {tipo} "
-                       f"mais recente ({fmt(res.mais_recente)})"))
+        alerta((CRITICO, f"ATUALIZAÇÃO GRANDE disponível: {fmt(definida)} → "
+                         f"{fmt(res.mais_recente)} ({tipo} mais recente)"))
     elif res.lts and (c_def is None or not c_def.lts):
         alerta((AVISO, f"versão definida {fmt(definida)} não é LTS "
                        f"(LTS mais recente: {fmt(res.mais_recente)})"))
@@ -320,46 +332,51 @@ def verificar(pacotes: list[dict], hoje: dt.date) -> list[Resultado]:
 # --------------------------------------------------------------------------- #
 # Modo interativo: lista de pacotes para selecionar
 # --------------------------------------------------------------------------- #
-# (categoria, nome, fonte, id, exemplo de versão)
+# Seleção dos pacotes mais usados. Aqui ficam só os identificadores e o grupo
+# em que aparecem na tela: nome, existência e versões são buscados online
+# (endoflife.date, PyPI, npm) a cada execução, para nada ficar desatualizado.
+# (grupo, fonte, id, palavras extras para a pesquisa)
 CATALOGO = [
-    ("Linguagens e plataformas", "Python", "endoflife", "python", "3.13"),
-    ("Linguagens e plataformas", "Node.js", "endoflife", "nodejs", "24"),
-    ("Linguagens e plataformas", "Java (Eclipse Temurin)", "endoflife", "eclipse-temurin", "21"),
-    ("Linguagens e plataformas", ".NET", "endoflife", "dotnet", "8"),
-    ("Linguagens e plataformas", "PHP", "endoflife", "php", "8.3"),
-    ("Linguagens e plataformas", "Go", "endoflife", "go", "1.24"),
-    ("Linguagens e plataformas", "Ruby", "endoflife", "ruby", "3.4"),
-    ("Linguagens e plataformas", "Rust", "endoflife", "rust", "1.90"),
-    ("Linguagens e plataformas", "Kotlin", "endoflife", "kotlin", "2.2"),
-    ("Linguagens e plataformas", "TypeScript", "npm", "typescript", "5.9"),
-    ("Bancos de dados", "PostgreSQL", "endoflife", "postgresql", "16"),
-    ("Bancos de dados", "MySQL", "endoflife", "mysql", "8.4"),
-    ("Bancos de dados", "MariaDB", "endoflife", "mariadb", "11.4"),
-    ("Bancos de dados", "MongoDB", "endoflife", "mongodb", "8.0"),
-    ("Bancos de dados", "Redis", "endoflife", "redis", "7.4"),
-    ("Bancos de dados", "SQLite", "endoflife", "sqlite", "3.45"),
-    ("Bancos de dados", "Elasticsearch", "endoflife", "elasticsearch", "8.19"),
-    ("Servidores e infraestrutura", "Nginx", "endoflife", "nginx", "1.28"),
-    ("Servidores e infraestrutura", "Apache HTTP Server", "endoflife", "apache-http-server", "2.4"),
-    ("Servidores e infraestrutura", "Docker Engine", "endoflife", "docker-engine", "28"),
-    ("Servidores e infraestrutura", "Kubernetes", "endoflife", "kubernetes", "1.34"),
-    ("Servidores e infraestrutura", "Git", "endoflife", "git", "2.43"),
-    ("Sistemas operacionais", "Ubuntu", "endoflife", "ubuntu", "24.04"),
-    ("Sistemas operacionais", "Debian", "endoflife", "debian", "12"),
-    ("Sistemas operacionais", "Red Hat Enterprise Linux", "endoflife", "rhel", "9"),
-    ("Frameworks", "Django", "endoflife", "django", "5.2"),
-    ("Frameworks", "FastAPI", "pypi", "fastapi", "0.115"),
-    ("Frameworks", "Flask", "pypi", "flask", "3.1"),
-    ("Frameworks", "Spring Boot", "endoflife", "spring-boot", "3.5"),
-    ("Frameworks", "Laravel", "endoflife", "laravel", "12"),
-    ("Frameworks", "Symfony", "endoflife", "symfony", "7.4"),
-    ("Frameworks", "Ruby on Rails", "endoflife", "rails", "8.0"),
-    ("Frameworks", "React", "endoflife", "react", "19"),
-    ("Frameworks", "Angular", "endoflife", "angular", "20"),
-    ("Frameworks", "Vue", "endoflife", "vue", "3.5"),
-    ("Frameworks", "Next.js", "endoflife", "nextjs", "15"),
-    ("Frameworks", "Express", "endoflife", "express", "5"),
+    ("Linguagens e plataformas", "endoflife", "python", ""),
+    ("Linguagens e plataformas", "endoflife", "nodejs", ""),
+    ("Linguagens e plataformas", "endoflife", "eclipse-temurin", "java openjdk jdk"),
+    ("Linguagens e plataformas", "endoflife", "dotnet", "net csharp"),
+    ("Linguagens e plataformas", "endoflife", "php", ""),
+    ("Linguagens e plataformas", "endoflife", "go", ""),
+    ("Linguagens e plataformas", "endoflife", "ruby", ""),
+    ("Linguagens e plataformas", "endoflife", "rust", ""),
+    ("Linguagens e plataformas", "endoflife", "kotlin", ""),
+    ("Linguagens e plataformas", "npm", "typescript", "ts"),
+    ("Bancos de dados", "endoflife", "postgresql", "postgres"),
+    ("Bancos de dados", "endoflife", "mysql", ""),
+    ("Bancos de dados", "endoflife", "mariadb", ""),
+    ("Bancos de dados", "endoflife", "mongodb", ""),
+    ("Bancos de dados", "endoflife", "redis", ""),
+    ("Bancos de dados", "endoflife", "sqlite", ""),
+    ("Bancos de dados", "endoflife", "elasticsearch", ""),
+    ("Servidores e infraestrutura", "endoflife", "nginx", ""),
+    ("Servidores e infraestrutura", "endoflife", "apache-http-server", ""),
+    ("Servidores e infraestrutura", "endoflife", "docker-engine", ""),
+    ("Servidores e infraestrutura", "endoflife", "kubernetes", "k8s"),
+    ("Servidores e infraestrutura", "endoflife", "git", ""),
+    ("Sistemas operacionais", "endoflife", "ubuntu", ""),
+    ("Sistemas operacionais", "endoflife", "debian", ""),
+    ("Sistemas operacionais", "endoflife", "rhel", ""),
+    ("Frameworks", "endoflife", "django", ""),
+    ("Frameworks", "pypi", "fastapi", ""),
+    ("Frameworks", "pypi", "flask", ""),
+    ("Frameworks", "endoflife", "spring-boot", ""),
+    ("Frameworks", "endoflife", "laravel", ""),
+    ("Frameworks", "endoflife", "symfony", ""),
+    ("Frameworks", "endoflife", "rails", ""),
+    ("Frameworks", "endoflife", "react", ""),
+    ("Frameworks", "endoflife", "angular", ""),
+    ("Frameworks", "endoflife", "vue", ""),
+    ("Frameworks", "endoflife", "nextjs", ""),
+    ("Frameworks", "endoflife", "express", ""),
 ]
+
+ERROS_REDE = (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError)
 
 
 CATEGORIAS_EOL = {
@@ -377,7 +394,6 @@ class Item:
     fonte: str
     ident: str
     categoria: str
-    exemplo: str = ""
     popular: bool = False
     apelidos: str = ""
 
@@ -392,34 +408,55 @@ def normalizar(texto: str) -> str:
                    if not unicodedata.combining(c))
 
 
-def biblioteca() -> list[Item]:
-    return [Item(nome, fonte, ident, cat, ex, popular=True)
-            for cat, nome, fonte, ident, ex in CATALOGO]
-
-
-def carregar_produtos_endoflife() -> list[Item]:
-    """Todos os produtos do endoflife.date (cerca de 500), para a pesquisa."""
-    try:
-        dados = buscar_json("https://endoflife.date/api/v1/products/")
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-        return []
-    return [Item(p.get("label") or p["name"], "endoflife", p["name"],
-                 CATEGORIAS_EOL.get(p.get("category"), "Outros"),
-                 apelidos=" ".join(p.get("aliases") or []))
-            for p in dados.get("result", [])]
-
-
 TIPO_REGISTRO = {"pypi": "Biblioteca Python", "npm": "Biblioteca JavaScript"}
 
 
-def existe_no_registro(fonte: str, nome: str) -> bool:
+def nome_no_registro(fonte: str, nome: str) -> str | None:
+    """Nome oficial do pacote no PyPI/npm, ou None se não existir (consulta online)."""
     url = {"pypi": f"https://pypi.org/pypi/{nome}/json",
            "npm": f"https://registry.npmjs.org/{nome}/latest"}[fonte]
     try:
-        buscar_json(url)
-        return True
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-        return False
+        dados = buscar_json(url)
+    except ERROS_REDE:
+        return None
+    return (dados.get("info", {}).get("name") if fonte == "pypi" else dados.get("name")) or nome
+
+
+def carregar_dados_online() -> tuple[list[Item], list[Item]]:
+    """Monta a biblioteca e a lista de pesquisa com dados buscados online agora.
+
+    Retorna (biblioteca, pesquisa). Itens que não existirem mais na fonte são omitidos.
+    """
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        f_produtos = ex.submit(buscar_json, "https://endoflife.date/api/v1/products/")
+        f_registro = {(f, i): ex.submit(nome_no_registro, f, i)
+                      for _g, f, i, _p in CATALOGO if f != "endoflife"}
+        try:
+            produtos = {p["name"]: p for p in f_produtos.result()["result"]}
+        except ERROS_REDE:
+            produtos = {}
+        nomes_registro = {k: f.result() for k, f in f_registro.items()}
+
+    bib = []
+    for grupo, fonte, ident, palavras in CATALOGO:
+        if fonte == "endoflife":
+            p = produtos.get(ident)
+            if not p:
+                continue
+            nome = p.get("label") or ident
+            apelidos = " ".join(p.get("aliases") or []) + " " + palavras
+        else:
+            nome = nomes_registro.get((fonte, ident))
+            if not nome:
+                continue
+            apelidos = palavras
+        bib.append(Item(nome, fonte, ident, grupo, popular=True, apelidos=apelidos))
+
+    pesquisa = bib + [Item(p.get("label") or p["name"], "endoflife", p["name"],
+                           CATEGORIAS_EOL.get(p.get("category"), "Outros"),
+                           apelidos=" ".join(p.get("aliases") or []))
+                      for p in produtos.values()]
+    return bib, pesquisa
 
 
 def pesquisar(consulta: str, itens: list[Item]) -> list[Item]:
@@ -431,9 +468,8 @@ def pesquisar(consulta: str, itens: list[Item]) -> list[Item]:
     m = re.fullmatch(r"(pypi|npm)\s*:\s*(\S+)", consulta, re.IGNORECASE)
     if m:
         fonte, nome = m.group(1).lower(), m.group(2)
-        if existe_no_registro(fonte, nome):
-            return [Item(nome, fonte, nome, TIPO_REGISTRO[fonte])]
-        return []
+        oficial = nome_no_registro(fonte, nome)
+        return [Item(oficial, fonte, nome, TIPO_REGISTRO[fonte])] if oficial else []
 
     termos = normalizar(consulta).split()
     vistos, achados = set(), []
@@ -448,9 +484,9 @@ def pesquisar(consulta: str, itens: list[Item]) -> list[Item]:
                                 not i.popular, normalizar(i.nome)))
     if not achados and len(termos) == 1:
         with ThreadPoolExecutor(max_workers=2) as ex:
-            existe = dict(zip(("pypi", "npm"),
-                              ex.map(lambda f: existe_no_registro(f, consulta), ("pypi", "npm"))))
-        achados = [Item(consulta, f, consulta, TIPO_REGISTRO[f]) for f in ("pypi", "npm") if existe[f]]
+            oficial = dict(zip(("pypi", "npm"),
+                               ex.map(lambda f: nome_no_registro(f, consulta), ("pypi", "npm"))))
+        achados = [Item(oficial[f], f, consulta, TIPO_REGISTRO[f]) for f in ("pypi", "npm") if oficial[f]]
     return achados
 
 
@@ -547,8 +583,24 @@ def confirmar(msg: str, padrao: bool = True) -> bool:
         print(colorir("  Responda s (sim) ou n (não).", CRITICO))
 
 
-def pedir_versao(item: Item) -> str | None:
-    exemplo = item.exemplo or "1.2"
+def mostrar_versoes_online(item: Item, ciclos: list[Ciclo]) -> tuple[int, ...] | None:
+    """Mostra as versões com suporte (consultadas agora) e retorna a mais recente."""
+    ordenados = sorted(ciclos, key=lambda c: c.nome, reverse=True)
+    suportados = [c for c in ordenados if not c.eol] or ordenados[:1]
+    if not suportados:
+        return None
+    lts = [c for c in suportados if c.lts]
+    alvo = lts[0] if lts else suportados[0]
+    if item.fonte == "endoflife":
+        partes = [f"{fmt(c.nome)} ({fmt(c.ultima)}{', LTS' if c.lts else ''})" for c in suportados[:6]]
+        extra = f" e mais {len(suportados) - 6}" if len(suportados) > 6 else ""
+        print(f"  Versões com suporte agora: {', '.join(partes)}{extra}")
+    print(f"  Mais recente{' LTS' if lts else ''}: {colorir(fmt(alvo.ultima or alvo.nome), OK)}"
+          f"   (consulta online: {dt.datetime.now().strftime('%d/%m/%Y %H:%M')})")
+    return alvo.ultima or alvo.nome
+
+
+def pedir_versao(item: Item, exemplo: str) -> str | None:
     while True:
         v = perguntar(f"Versão em uso de {item.nome} (ex.: {exemplo}; Enter = cancelar): ").strip().lstrip("vV")
         if not v:
@@ -582,8 +634,11 @@ def executar_verificacao(pacotes: list[dict]) -> int:
 
 
 def modo_interativo() -> int:
-    itens_biblioteca = biblioteca()
-    itens_pesquisa: list[Item] | None = None  # carregados na primeira pesquisa
+    print("Carregando dados online (endoflife.date, PyPI, npm)...")
+    itens_biblioteca, itens_pesquisa = carregar_dados_online()
+    if not itens_pesquisa:
+        print(colorir("Sem conexão com as fontes online. Verifique a internet e tente de novo.", CRITICO))
+        return AVISO
     pior_geral = OK
     pacotes: list[dict] = []
 
@@ -601,19 +656,22 @@ def modo_interativo() -> int:
         if op == "1":
             item = tela_biblioteca(itens_biblioteca)
         else:
-            if itens_pesquisa is None:
-                print("Carregando lista de pacotes do endoflife.date...")
-                itens_pesquisa = itens_biblioteca + carregar_produtos_endoflife()
             item = tela_pesquisa(itens_pesquisa)
         if not item:
             continue
 
-        # 2) Confirmar o pacote e informar a versão
+        # 2) Mostrar as versões atuais (online), confirmar o pacote e informar a versão
         print(f"\nPacote selecionado: {colorir(item.nome, OK)}  "
               f"[{item.categoria} · fonte: {FONTES[item.fonte]}]")
+        try:
+            ciclos = BUSCADORES[item.fonte](item.ident)
+        except ERROS_REDE as e:
+            print(colorir(f"  Não foi possível consultar {FONTES[item.fonte]} agora: {e}", CRITICO))
+            continue
+        recente = mostrar_versoes_online(item, ciclos)
         if not confirmar("É este o pacote?"):
             continue
-        v = pedir_versao(item)
+        v = pedir_versao(item, fmt(recente) if recente else "1.2")
         if not v:
             continue
         pacotes = [p for p in pacotes if (p["fonte"], p["id"]) != (item.fonte, item.ident)]

@@ -2,7 +2,8 @@
 import datetime as dt
 import unittest
 
-from verificar_versoes import AVISO, CRITICO, INFO, OK, Ciclo, avaliar, comparar, versao
+from verificar_versoes import (AVISO, CATALOGO, CRITICO, INFO, OK, Ciclo, Item, avaliar, biblioteca,
+                               comparar, normalizar, pesquisar, versao)
 
 HOJE = dt.date(2026, 11, 4)
 NODE = [
@@ -74,6 +75,25 @@ class TestAvaliar(unittest.TestCase):
     def test_definida_invalida(self):
         res = avaliar("X", "endoflife", "abc", NODE, HOJE)
         self.assertEqual(res.nivel, CRITICO)
+
+
+class TestPesquisa(unittest.TestCase):
+    ITENS = biblioteca() + [Item("Amazon RDS for MariaDB", "endoflife", "amazon-rds-mariadb", "Serviços")]
+
+    def test_normaliza_acentos(self):
+        self.assertEqual(normalizar("Versão ÉÇ"), "versao ec")
+
+    def test_popular_vem_primeiro(self):
+        achados = pesquisar("maria", self.ITENS)
+        self.assertEqual([i.nome for i in achados], ["MariaDB", "Amazon RDS for MariaDB"])
+
+    def test_pesquisa_por_id_e_varios_termos(self):
+        self.assertEqual(pesquisar("temurin", self.ITENS)[0].nome, "Java (Eclipse Temurin)")
+        self.assertEqual(pesquisar("rds maria", self.ITENS)[0].ident, "amazon-rds-mariadb")
+
+    def test_catalogo_sem_repeticao(self):
+        chaves = [(f, i) for _c, _n, f, i, _e in CATALOGO]
+        self.assertEqual(len(chaves), len(set(chaves)))
 
 
 if __name__ == "__main__":

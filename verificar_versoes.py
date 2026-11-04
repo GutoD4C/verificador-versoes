@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Verificador de versões de pacotes.
 
-Para cada pacote do arquivo de configuração (versoes.toml), compara:
-  - a versão DEFINIDA (a que o projeto adota);
+Uso:
+  verificar-versoes            abre o menu: consultar a biblioteca ou pesquisar;
+                               você confirma o pacote, informa a versão, adiciona
+                               outros ou segue para a verificação
+  verificar-versoes --arquivo  verifica a lista do arquivo versoes.toml
+
+Para cada pacote, compara:
+  - a versão DEFINIDA (informada por você ou no versoes.toml);
   - a versão MAIS RECENTE publicada (endoflife.date, PyPI ou npm): a LTS mais
     recente quando o produto tem LTS; senão, a estável mais recente.
 
@@ -25,8 +31,10 @@ import os
 import re
 import sys
 import tomllib
+import unicodedata
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -280,43 +288,393 @@ def anotar_github(resultados: list[Resultado], data_base: str) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Verificação (comum aos dois modos)
+# --------------------------------------------------------------------------- #
+def verificar(pacotes: list[dict], hoje: dt.date) -> list[Resultado]:
+    """Consulta as fontes (em paralelo) e avalia cada pacote {nome, fonte, id, definida}."""
+    def consultar(chave: tuple[str, str]):
+        fonte, ident = chave
+        if fonte not in BUSCADORES:
+            return f"fonte desconhecida: {fonte!r} (use endoflife, pypi ou npm)"
+        try:
+            return BUSCADORES[fonte](ident)
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as e:
+            return f"FONTE INDISPONÍVEL ({FONTES.get(fonte, fonte)}): {e}"
+
+    chaves = list(dict.fromkeys((p["fonte"], p["id"]) for p in pacotes))
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        dados = dict(zip(chaves, ex.map(consultar, chaves)))
+
+    resultados = []
+    for pac in pacotes:
+        obtido = dados[(pac["fonte"], pac["id"])]
+        if isinstance(obtido, str):  # mensagem de erro
+            resultados.append(Resultado(nome=pac["nome"], fonte=FONTES.get(pac["fonte"], pac["fonte"]),
+                                        definida=versao(str(pac["definida"])),
+                                        alertas=[(AVISO, obtido)]))
+        else:
+            resultados.append(avaliar(pac["nome"], pac["fonte"], str(pac["definida"]), obtido, hoje))
+    return resultados
+
+
+# --------------------------------------------------------------------------- #
+# Modo interativo: lista de pacotes para selecionar
+# --------------------------------------------------------------------------- #
+# (categoria, nome, fonte, id, exemplo de versão)
+CATALOGO = [
+    ("Linguagens e plataformas", "Python", "endoflife", "python", "3.13"),
+    ("Linguagens e plataformas", "Node.js", "endoflife", "nodejs", "24"),
+    ("Linguagens e plataformas", "Java (Eclipse Temurin)", "endoflife", "eclipse-temurin", "21"),
+    ("Linguagens e plataformas", ".NET", "endoflife", "dotnet", "8"),
+    ("Linguagens e plataformas", "PHP", "endoflife", "php", "8.3"),
+    ("Linguagens e plataformas", "Go", "endoflife", "go", "1.24"),
+    ("Linguagens e plataformas", "Ruby", "endoflife", "ruby", "3.4"),
+    ("Linguagens e plataformas", "Rust", "endoflife", "rust", "1.90"),
+    ("Linguagens e plataformas", "Kotlin", "endoflife", "kotlin", "2.2"),
+    ("Linguagens e plataformas", "TypeScript", "npm", "typescript", "5.9"),
+    ("Bancos de dados", "PostgreSQL", "endoflife", "postgresql", "16"),
+    ("Bancos de dados", "MySQL", "endoflife", "mysql", "8.4"),
+    ("Bancos de dados", "MariaDB", "endoflife", "mariadb", "11.4"),
+    ("Bancos de dados", "MongoDB", "endoflife", "mongodb", "8.0"),
+    ("Bancos de dados", "Redis", "endoflife", "redis", "7.4"),
+    ("Bancos de dados", "SQLite", "endoflife", "sqlite", "3.45"),
+    ("Bancos de dados", "Elasticsearch", "endoflife", "elasticsearch", "8.19"),
+    ("Servidores e infraestrutura", "Nginx", "endoflife", "nginx", "1.28"),
+    ("Servidores e infraestrutura", "Apache HTTP Server", "endoflife", "apache-http-server", "2.4"),
+    ("Servidores e infraestrutura", "Docker Engine", "endoflife", "docker-engine", "28"),
+    ("Servidores e infraestrutura", "Kubernetes", "endoflife", "kubernetes", "1.34"),
+    ("Servidores e infraestrutura", "Git", "endoflife", "git", "2.43"),
+    ("Sistemas operacionais", "Ubuntu", "endoflife", "ubuntu", "24.04"),
+    ("Sistemas operacionais", "Debian", "endoflife", "debian", "12"),
+    ("Sistemas operacionais", "Red Hat Enterprise Linux", "endoflife", "rhel", "9"),
+    ("Frameworks", "Django", "endoflife", "django", "5.2"),
+    ("Frameworks", "FastAPI", "pypi", "fastapi", "0.115"),
+    ("Frameworks", "Flask", "pypi", "flask", "3.1"),
+    ("Frameworks", "Spring Boot", "endoflife", "spring-boot", "3.5"),
+    ("Frameworks", "Laravel", "endoflife", "laravel", "12"),
+    ("Frameworks", "Symfony", "endoflife", "symfony", "7.4"),
+    ("Frameworks", "Ruby on Rails", "endoflife", "rails", "8.0"),
+    ("Frameworks", "React", "endoflife", "react", "19"),
+    ("Frameworks", "Angular", "endoflife", "angular", "20"),
+    ("Frameworks", "Vue", "endoflife", "vue", "3.5"),
+    ("Frameworks", "Next.js", "endoflife", "nextjs", "15"),
+    ("Frameworks", "Express", "endoflife", "express", "5"),
+]
+
+
+CATEGORIAS_EOL = {
+    "lang": "Linguagens e plataformas", "database": "Bancos de dados",
+    "framework": "Frameworks", "os": "Sistemas operacionais",
+    "server-app": "Servidores e infraestrutura", "app": "Aplicativos",
+    "service": "Serviços", "device": "Dispositivos", "standard": "Padrões",
+}
+
+
+@dataclass
+class Item:
+    """Um pacote que pode ser escolhido na biblioteca ou na pesquisa."""
+    nome: str
+    fonte: str
+    ident: str
+    categoria: str
+    exemplo: str = ""
+    popular: bool = False
+    apelidos: str = ""
+
+    @property
+    def busca(self) -> str:
+        return normalizar(f"{self.nome} {self.ident} {self.apelidos}")
+
+
+def normalizar(texto: str) -> str:
+    """Minúsculas e sem acentos, para a pesquisa ignorar 'é' x 'e'."""
+    return "".join(c for c in unicodedata.normalize("NFKD", texto.lower())
+                   if not unicodedata.combining(c))
+
+
+def biblioteca() -> list[Item]:
+    return [Item(nome, fonte, ident, cat, ex, popular=True)
+            for cat, nome, fonte, ident, ex in CATALOGO]
+
+
+def carregar_produtos_endoflife() -> list[Item]:
+    """Todos os produtos do endoflife.date (cerca de 500), para a pesquisa."""
+    try:
+        dados = buscar_json("https://endoflife.date/api/v1/products/")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return []
+    return [Item(p.get("label") or p["name"], "endoflife", p["name"],
+                 CATEGORIAS_EOL.get(p.get("category"), "Outros"),
+                 apelidos=" ".join(p.get("aliases") or []))
+            for p in dados.get("result", [])]
+
+
+TIPO_REGISTRO = {"pypi": "Biblioteca Python", "npm": "Biblioteca JavaScript"}
+
+
+def existe_no_registro(fonte: str, nome: str) -> bool:
+    url = {"pypi": f"https://pypi.org/pypi/{nome}/json",
+           "npm": f"https://registry.npmjs.org/{nome}/latest"}[fonte]
+    try:
+        buscar_json(url)
+        return True
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return False
+
+
+def pesquisar(consulta: str, itens: list[Item]) -> list[Item]:
+    """Pesquisa na biblioteca e no endoflife.date. Sem resultado, tenta PyPI e npm.
+
+    Também aceita 'pypi:nome' ou 'npm:nome' para ir direto ao registro.
+    """
+    consulta = consulta.strip()
+    m = re.fullmatch(r"(pypi|npm)\s*:\s*(\S+)", consulta, re.IGNORECASE)
+    if m:
+        fonte, nome = m.group(1).lower(), m.group(2)
+        if existe_no_registro(fonte, nome):
+            return [Item(nome, fonte, nome, TIPO_REGISTRO[fonte])]
+        return []
+
+    termos = normalizar(consulta).split()
+    vistos, achados = set(), []
+    for i in itens:
+        if (i.fonte, i.ident) in vistos:
+            continue
+        if all(t in i.busca for t in termos):
+            vistos.add((i.fonte, i.ident))
+            achados.append(i)
+    # Começa com o termo digitado primeiro; depois os mais usados; depois ordem alfabética
+    achados.sort(key=lambda i: (not normalizar(i.nome).startswith(termos[0]) if termos else 0,
+                                not i.popular, normalizar(i.nome)))
+    if not achados and len(termos) == 1:
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            existe = dict(zip(("pypi", "npm"),
+                              ex.map(lambda f: existe_no_registro(f, consulta), ("pypi", "npm"))))
+        achados = [Item(consulta, f, consulta, TIPO_REGISTRO[f]) for f in ("pypi", "npm") if existe[f]]
+    return achados
+
+
+# --------------------------- telas do modo interativo ----------------------- #
+def perguntar(msg: str) -> str:
+    try:
+        return input(msg)
+    except EOFError:
+        raise KeyboardInterrupt
+
+
+def escolher_numero(msg: str, total: int) -> int | None:
+    """Pede um número de 1 a total. Enter (vazio) retorna None."""
+    while True:
+        texto = perguntar(msg).strip()
+        if not texto:
+            return None
+        if texto.isdigit() and 1 <= int(texto) <= total:
+            return int(texto)
+        print(colorir(f"  Digite um número de 1 a {total}, ou Enter para voltar.", CRITICO))
+
+
+def tela_biblioteca(itens: list[Item]) -> Item | None:
+    print(colorir("\nBiblioteca: pacotes mais usados", INFO))
+    categoria, linha = None, []
+
+    def despejar():
+        if linha:
+            largura = max(len(x) for x in linha) + 2
+            for k in range(0, len(linha), 3):
+                print("  " + "".join(x.ljust(largura) for x in linha[k:k + 3]).rstrip())
+
+    for n, item in enumerate(itens, 1):
+        if item.categoria != categoria:
+            despejar()
+            linha, categoria = [], item.categoria
+            print(f"\n {colorir(categoria, AVISO)}")
+        linha.append(f"{n:>2}) {item.nome}")
+    despejar()
+    n = escolher_numero("\nNúmero do pacote (Enter = voltar): ", len(itens))
+    return itens[n - 1] if n else None
+
+
+def tela_pesquisa(itens: list[Item]) -> Item | None:
+    while True:
+        consulta = perguntar("\nDigite o nome do pacote (Enter = voltar; "
+                             "pypi:nome ou npm:nome para bibliotecas): ").strip()
+        if not consulta:
+            return None
+        print("Pesquisando...")
+        achados = pesquisar(consulta, itens)
+        if not achados:
+            print(colorir(f"  Nenhum pacote encontrado para {consulta!r}. Tente outro nome.", AVISO))
+            continue
+        mostrados = achados[:15]
+        print(f"\n{len(achados)} resultado(s)" + (" — mostrando os 15 primeiros" if len(achados) > 15 else "") + ":")
+        for n, i in enumerate(mostrados, 1):
+            estrela = " ★" if i.popular else ""
+            print(f"  {n:>2}) {i.nome}{estrela}  {colorir(f'[{i.categoria} · {FONTES[i.fonte]}]', INFO)}")
+        n = escolher_numero("\nNúmero do pacote (Enter = nova pesquisa): ", len(mostrados))
+        if n:
+            return mostrados[n - 1]
+
+
+def tela_inicio(pacotes: list[dict]) -> str:
+    print(colorir("\n=== Verificador de versões ===", INFO))
+    if pacotes:
+        print("Na lista: " + ", ".join(f"{p['nome']} {p['definida']}" for p in pacotes))
+    print("Como deseja escolher o pacote?")
+    print("  1) Consultar a biblioteca (pacotes mais usados)")
+    print("  2) Pesquisar diretamente")
+    validas = ["1", "2", "q"]
+    if pacotes:
+        print(f"  3) Seguir para a verificação ({len(pacotes)} na lista)")
+        validas.insert(2, "3")
+    print("  q) Sair")
+    while True:
+        op = perguntar("> ").strip().lower()
+        if op in validas:
+            return op
+        print(colorir(f"  Opção inválida. Digite {', '.join(validas[:-1])} ou q.", CRITICO))
+
+
+def confirmar(msg: str, padrao: bool = True) -> bool:
+    sufixo = " [S/n]: " if padrao else " [s/N]: "
+    while True:
+        r = normalizar(perguntar(msg + sufixo).strip())
+        if not r:
+            return padrao
+        if r in ("s", "sim", "y"):
+            return True
+        if r in ("n", "nao"):
+            return False
+        print(colorir("  Responda s (sim) ou n (não).", CRITICO))
+
+
+def pedir_versao(item: Item) -> str | None:
+    exemplo = item.exemplo or "1.2"
+    while True:
+        v = perguntar(f"Versão em uso de {item.nome} (ex.: {exemplo}; Enter = cancelar): ").strip().lstrip("vV")
+        if not v:
+            return None
+        if re.fullmatch(r"\d+(\.\d+)*", v):
+            return v
+        print(colorir(f"  Versão inválida. Use números separados por ponto, ex.: {exemplo}", CRITICO))
+
+
+def tela_lista(pacotes: list[dict]) -> str:
+    print(colorir("\nLista para verificação:", INFO))
+    for n, p in enumerate(pacotes, 1):
+        print(f"  {n}) {p['nome']} {p['definida']}")
+    print("\n  1) Adicionar mais um pacote")
+    print("  2) Seguir para a verificação")
+    print("  3) Remover um pacote da lista")
+    print("  q) Cancelar")
+    while True:
+        op = perguntar("> ").strip().lower()
+        if op in ("1", "2", "3", "q"):
+            return op
+        print(colorir("  Opção inválida. Digite 1, 2, 3 ou q.", CRITICO))
+
+
+def executar_verificacao(pacotes: list[dict]) -> int:
+    print("\nConsultando versões mais recentes...\n")
+    agora = dt.datetime.now()
+    resultados = verificar(pacotes, agora.date())
+    imprimir_tabela(resultados, agora.strftime("%d/%m/%Y %H:%M"))
+    return max((r.nivel for r in resultados), default=OK)
+
+
+def modo_interativo() -> int:
+    itens_biblioteca = biblioteca()
+    itens_pesquisa: list[Item] | None = None  # carregados na primeira pesquisa
+    pior_geral = OK
+    pacotes: list[dict] = []
+
+    while True:
+        # 1) Biblioteca ou pesquisa
+        op = tela_inicio(pacotes)
+        if op == "q":
+            return pior_geral
+        if op == "3":
+            pior_geral = max(pior_geral, executar_verificacao(pacotes))
+            pacotes = []
+            if not confirmar("\nFazer outra verificação?", padrao=False):
+                return pior_geral
+            continue
+        if op == "1":
+            item = tela_biblioteca(itens_biblioteca)
+        else:
+            if itens_pesquisa is None:
+                print("Carregando lista de pacotes do endoflife.date...")
+                itens_pesquisa = itens_biblioteca + carregar_produtos_endoflife()
+            item = tela_pesquisa(itens_pesquisa)
+        if not item:
+            continue
+
+        # 2) Confirmar o pacote e informar a versão
+        print(f"\nPacote selecionado: {colorir(item.nome, OK)}  "
+              f"[{item.categoria} · fonte: {FONTES[item.fonte]}]")
+        if not confirmar("É este o pacote?"):
+            continue
+        v = pedir_versao(item)
+        if not v:
+            continue
+        pacotes = [p for p in pacotes if (p["fonte"], p["id"]) != (item.fonte, item.ident)]
+        pacotes.append({"nome": item.nome, "fonte": item.fonte, "id": item.ident, "definida": v})
+
+        # 3) Adicionar mais ou seguir
+        while True:
+            op = tela_lista(pacotes)
+            if op == "3":
+                n = escolher_numero("Número do pacote a remover (Enter = voltar): ", len(pacotes))
+                if n:
+                    pacotes.pop(n - 1)
+                if not pacotes:
+                    break
+                continue
+            break
+        if op == "q":
+            return pior_geral
+        if op == "1" or not pacotes:
+            continue
+
+        # 4) Verificação
+        pior_geral = max(pior_geral, executar_verificacao(pacotes))
+        pacotes = []
+        if not confirmar("\nFazer outra verificação?", padrao=False):
+            return pior_geral
+
+
+# --------------------------------------------------------------------------- #
 # Principal
 # --------------------------------------------------------------------------- #
+def codigo_saida(pior: int) -> int:
+    return 2 if pior == CRITICO else 1 if pior == AVISO else 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Compara a versão definida com a mais recente (LTS quando houver).")
-    p.add_argument("-c", "--config", default=str(Path(__file__).resolve().with_name("versoes.toml")),
-                   help="arquivo de configuração (padrão: versoes.toml ao lado do script)")
-    p.add_argument("--json", action="store_true", help="saída em JSON")
+    p = argparse.ArgumentParser(
+        description="Compara a versão informada com a mais recente (LTS quando houver). "
+                    "Sem opções, abre a lista interativa de pacotes.")
+    p.add_argument("-a", "--arquivo", action="store_true",
+                   help="usa a lista do arquivo versoes.toml em vez da seleção interativa")
+    p.add_argument("-c", "--config", default=None,
+                   help="usa outro arquivo de configuração (implica --arquivo)")
+    p.add_argument("--json", action="store_true", help="saída em JSON (implica --arquivo)")
     args = p.parse_args(argv)
 
-    with open(args.config, "rb") as f:
+    interativo = not (args.arquivo or args.config or args.json) and sys.stdin.isatty()
+    if interativo:
+        try:
+            return codigo_saida(modo_interativo())
+        except KeyboardInterrupt:
+            print("\nSaindo.")
+            return 0
+
+    config = args.config or str(Path(__file__).resolve().with_name("versoes.toml"))
+    with open(config, "rb") as f:
         pacotes = tomllib.load(f).get("pacote", [])
 
     agora = dt.datetime.now()
     data_base = agora.strftime("%d/%m/%Y %H:%M")
-    cache: dict[tuple[str, str], list[Ciclo]] = {}
-    resultados = []
-
-    for pac in pacotes:
-        nome, fonte, ident = pac["nome"], pac["fonte"], pac["id"]
-        erro = None
-        ciclos: list[Ciclo] = []
-        if fonte not in BUSCADORES:
-            erro = f"fonte desconhecida: {fonte!r} (use endoflife, pypi ou npm)"
-        elif (fonte, ident) in cache:
-            ciclos = cache[(fonte, ident)]
-        else:
-            try:
-                ciclos = cache[(fonte, ident)] = BUSCADORES[fonte](ident)
-            except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as e:
-                erro = f"FONTE INDISPONÍVEL ({FONTES.get(fonte, fonte)}): {e}"
-
-        if erro:
-            res = Resultado(nome=nome, fonte=FONTES.get(fonte, fonte),
-                            definida=versao(str(pac["definida"])), alertas=[(AVISO, erro)])
-        else:
-            res = avaliar(nome, fonte, str(pac["definida"]), ciclos, agora.date())
-        resultados.append(res)
+    resultados = verificar(pacotes, agora.date())
 
     if args.json:
         print(json.dumps({
@@ -333,8 +691,7 @@ def main(argv: list[str] | None = None) -> int:
         imprimir_tabela(resultados, data_base)
     anotar_github(resultados, data_base)
 
-    pior = max((r.nivel for r in resultados), default=OK)
-    return 2 if pior == CRITICO else 1 if pior == AVISO else 0
+    return codigo_saida(max((r.nivel for r in resultados), default=OK))
 
 
 if __name__ == "__main__":

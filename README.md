@@ -29,14 +29,35 @@ Em qualquer pasta do terminal, rode **um único comando**:
 verificar-versoes
 ```
 
-Opções:
+O programa abre um menu e conduz a verificação:
 
-```bash
-verificar-versoes --json          # saída em JSON
-verificar-versoes -c outro.toml   # outro arquivo de configuração
+1. **Escolha como encontrar o pacote:**
+   - `1` **Consultar a biblioteca**: lista com 37 pacotes mais usados, por categoria (linguagens, bancos de dados, servidores, sistemas operacionais e frameworks);
+   - `2` **Pesquisar diretamente**: digite parte do nome (ex.: `maria`, `java`, `redis`). A pesquisa cobre a biblioteca e os cerca de 500 produtos do endoflife.date. Quando não acha, procura no PyPI e no npm. Use `pypi:nome` ou `npm:nome` para ir direto a uma biblioteca.
+2. **Confirme** se é aquele pacote.
+3. **Informe a versão** em uso (ex.: `16`, `3.12`, `24.1.0`).
+4. **Adicione mais** um pacote à lista, **remova** algum ou **siga** para a verificação.
+5. Veja o relatório com a versão definida, a mais recente e os alertas. Depois, escolha se quer fazer outra verificação.
+
+```text
+=== Verificador de versões ===
+Como deseja escolher o pacote?
+  1) Consultar a biblioteca (pacotes mais usados)
+  2) Pesquisar diretamente
+  q) Sair
 ```
 
-O relatório informa a **data-base** (data e hora da consulta) e as **fontes** usadas. Por padrão, ele lê o `versoes.toml` da pasta do repositório.
+### Sem interação (arquivo `versoes.toml`)
+
+Para agendamentos e CI, use a lista fixa do arquivo:
+
+```bash
+verificar-versoes --arquivo        # verifica os pacotes do versoes.toml
+verificar-versoes --json           # o mesmo, em JSON
+verificar-versoes -c outro.toml    # outro arquivo
+```
+
+O relatório informa a **data-base** (data e hora da consulta) e as **fontes** usadas.
 
 ## Alertas
 
@@ -54,7 +75,7 @@ O relatório informa a **data-base** (data e hora da consulta) e as **fontes** u
 | `1` | há AVISO |
 | `2` | há CRÍTICO (EOL ou versão inválida) |
 
-## Configuração (`versoes.toml`)
+## Configuração do modo `--arquivo` (`versoes.toml`)
 
 ```toml
 [[pacote]]

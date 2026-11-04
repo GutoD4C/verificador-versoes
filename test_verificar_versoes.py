@@ -55,11 +55,16 @@ class TestAvaliar(unittest.TestCase):
         res = avaliar("Node.js", "endoflife", "26.10", NODE, HOJE)
         self.assertEqual(res.nivel, INFO)
 
-    def test_sem_lts_mostra_aviso_e_nao_tem_mais_recente(self):
+    def test_sem_lts_mostra_estavel_mais_recente(self):
         res = avaliar("PostgreSQL", "endoflife", "18", PG, HOJE)
-        self.assertIsNone(res.mais_recente)
+        self.assertEqual(res.mais_recente, (18, 6))
+        self.assertFalse(res.lts)
+        self.assertEqual(res.nivel, OK)
+
+    def test_sem_lts_definida_atrasada(self):
+        res = avaliar("PostgreSQL", "endoflife", "16", PG, HOJE)
         self.assertEqual(res.nivel, AVISO)
-        self.assertIn("não possui versão LTS", mensagens(res))
+        self.assertIn("atrás da versão mais recente (18.6)", mensagens(res))
 
     def test_fim_de_suporte_proximo(self):
         ciclos = [Ciclo((5,), (5, 2), lts=True, eol_data="2027-01-01")]

@@ -3,15 +3,15 @@
 
 Para cada pacote do arquivo de configuração (versoes.toml), compara:
   - a versão DEFINIDA (a que o projeto adota);
-  - a versão LTS MAIS RECENTE publicada (endoflife.date).
+  - a versão MAIS RECENTE publicada (endoflife.date, PyPI ou npm): a LTS mais
+    recente quando o produto tem LTS; senão, a estável mais recente.
 
-Pacotes sem LTS aparecem como "sem LTS", com um aviso.
 Emite alertas de versão sem suporte (EOL), fim de suporte próximo, versão definida
-que não é LTS e LTS mais nova disponível.
+que não é LTS e versão mais nova disponível.
 
 Códigos de saída:
   0 = tudo OK
-  1 = há avisos (LTS mais nova disponível, definida não é LTS, sem LTS, fonte indisponível)
+  1 = há avisos (versão mais nova disponível, definida não é LTS, fonte indisponível)
   2 = há versão definida sem suporte (EOL) ou inválida
 
 Requer apenas Python 3.11+ (biblioteca padrão).
@@ -148,7 +148,8 @@ class Resultado:
     nome: str
     fonte: str
     definida: tuple[int, ...] | None
-    mais_recente: tuple[int, ...] | None = None  # LTS mais recente (None = sem LTS)
+    mais_recente: tuple[int, ...] | None = None
+    lts: bool = False  # se a mais recente é LTS
     alertas: list[tuple[int, str]] = field(default_factory=list)
 
     @property
@@ -169,14 +170,13 @@ def avaliar(nome: str, fonte: str, definida_txt: str, ciclos: list[Ciclo],
         alerta((AVISO, "a fonte não retornou versões"))
         return res
 
-    # Mais recente = somente a LTS mais recente com suporte.
+    # Mais recente: a LTS mais recente com suporte; sem LTS, a estável mais recente com suporte.
     ordenados = sorted(ciclos, key=lambda c: c.nome, reverse=True)
     lts = [c for c in ordenados if c.lts and not c.eol]
-    alvo = lts[0] if lts else None
-    if alvo:
-        res.mais_recente = alvo.ultima or alvo.nome
-    else:
-        alerta((AVISO, "pacote não possui versão LTS"))
+    suportados = [c for c in ordenados if not c.eol] or ordenados
+    alvo = lts[0] if lts else suportados[0]
+    res.mais_recente = alvo.ultima or alvo.nome
+    res.lts = bool(lts)
 
     # 1) Suporte do ciclo da versão definida
     c_def = ciclo_de(definida, ciclos)
@@ -196,15 +196,15 @@ def avaliar(nome: str, fonte: str, definida_txt: str, ciclos: list[Ciclo],
                 and comparar(definida, c_def.ultima) < 0):
             alerta((INFO, f"correção disponível no mesmo ciclo: {fmt(c_def.ultima)}"))
 
-    # 2) Definida x LTS mais recente
-    if alvo:
-        base = c_def.nome if c_def else definida[: len(alvo.nome)]
-        if comparar(base, alvo.nome) < 0:
-            alerta((AVISO, f"versão definida {fmt(definida)} está atrás da LTS "
-                           f"mais recente ({fmt(res.mais_recente)})"))
-        elif c_def is None or not c_def.lts:
-            alerta((AVISO, f"versão definida {fmt(definida)} não é LTS "
-                           f"(LTS mais recente: {fmt(res.mais_recente)})"))
+    # 2) Definida x mais recente
+    tipo = "LTS" if res.lts else "versão"
+    base = c_def.nome if c_def else definida[: len(alvo.nome)]
+    if comparar(base, alvo.nome) < 0:
+        alerta((AVISO, f"versão definida {fmt(definida)} está atrás da {tipo} "
+                       f"mais recente ({fmt(res.mais_recente)})"))
+    elif res.lts and (c_def is None or not c_def.lts):
+        alerta((AVISO, f"versão definida {fmt(definida)} não é LTS "
+                       f"(LTS mais recente: {fmt(res.mais_recente)})"))
 
     return res
 
@@ -228,10 +228,10 @@ def colorir(texto: str, nivel: int) -> str:
 
 
 def imprimir_tabela(resultados: list[Resultado], data_base: str) -> None:
-    cab = ["Pacote", "Fonte", "Definida", "Mais recente (LTS)", "Status"]
+    cab = ["Pacote", "Fonte", "Definida", "Mais recente", "Status"]
     linhas = [[
         r.nome, r.fonte, fmt(r.definida),
-        fmt(r.mais_recente) if r.mais_recente else "sem LTS",
+        rotulo_recente(r),
         ROTULO[r.nivel],
     ] for r in resultados]
     larg = [max(len(str(x)) for x in col) for col in zip(cab, *linhas)]
@@ -250,7 +250,13 @@ def imprimir_tabela(resultados: list[Resultado], data_base: str) -> None:
         for r, n, m in sorted(alertas, key=lambda a: -a[1]):
             print(f"  [{colorir(ROTULO[n], n)}] {r.nome}: {m}")
     else:
-        print("\nNenhum alerta: todas as versões definidas estão na LTS mais recente.")
+        print("\nNenhum alerta: todas as versões definidas estão na mais recente.")
+
+
+def rotulo_recente(r: Resultado) -> str:
+    if not r.mais_recente:
+        return "—"
+    return f"{fmt(r.mais_recente)} ({'LTS' if r.lts else 'sem LTS'})"
 
 
 def anotar_github(resultados: list[Resultado], data_base: str) -> None:
@@ -267,9 +273,9 @@ def anotar_github(resultados: list[Resultado], data_base: str) -> None:
         with open(resumo, "a", encoding="utf-8") as f:
             f.write(f"## Verificação de versões\n\nData-base: {data_base} · "
                     "Fontes: endoflife.date, PyPI, npm\n\n")
-            f.write("| Pacote | Definida | Mais recente (LTS) | Status |\n|---|---|---|---|\n")
+            f.write("| Pacote | Definida | Mais recente | Status |\n|---|---|---|---|\n")
             for r in resultados:
-                f.write(f"| {r.nome} | {fmt(r.definida)} | {fmt(r.mais_recente) if r.mais_recente else 'sem LTS'} | "
+                f.write(f"| {r.nome} | {fmt(r.definida)} | {rotulo_recente(r)} | "
                         f"{ROTULO[r.nivel]} |\n")
 
 
@@ -277,7 +283,7 @@ def anotar_github(resultados: list[Resultado], data_base: str) -> None:
 # Principal
 # --------------------------------------------------------------------------- #
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Compara a versão definida com a LTS mais recente.")
+    p = argparse.ArgumentParser(description="Compara a versão definida com a mais recente (LTS quando houver).")
     p.add_argument("-c", "--config", default=str(Path(__file__).resolve().with_name("versoes.toml")),
                    help="arquivo de configuração (padrão: versoes.toml ao lado do script)")
     p.add_argument("--json", action="store_true", help="saída em JSON")
@@ -317,7 +323,8 @@ def main(argv: list[str] | None = None) -> int:
             "data_base": data_base,
             "pacotes": [{
                 "nome": r.nome, "fonte": r.fonte, "definida": fmt(r.definida),
-                "mais_recente_lts": fmt(r.mais_recente) if r.mais_recente else None,
+                "mais_recente": fmt(r.mais_recente) if r.mais_recente else None,
+                "lts": r.lts,
                 "status": ROTULO[r.nivel],
                 "alertas": [{"nivel": ROTULO[n], "mensagem": m} for n, m in r.alertas],
             } for r in resultados],

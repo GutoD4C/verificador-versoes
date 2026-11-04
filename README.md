@@ -5,9 +5,9 @@ Script básico que compara, para cada pacote (PostgreSQL, Python, Node.js etc.):
 | Versão | De onde vem |
 |---|---|
 | **Definida** | o que o projeto adota, no arquivo `versoes.toml` |
-| **Mais recente (LTS)** | a LTS mais recente com suporte, consultada na hora no [endoflife.date](https://endoflife.date) |
+| **Mais recente** | consultada na hora no [endoflife.date](https://endoflife.date), [PyPI](https://pypi.org) ou [npm](https://www.npmjs.com) |
 
-Pacotes sem versão LTS (ex.: Python, PostgreSQL) aparecem como **"sem LTS"**, com um aviso.
+A coluna **Mais recente** mostra a **LTS** mais recente quando o produto tem LTS (ex.: Node.js, Django). Quando não tem (ex.: Python, PostgreSQL), mostra a versão estável mais recente, marcada como **"sem LTS"**.
 
 Precisa só do **Python 3.11 ou superior**, sem dependências externas.
 
@@ -43,7 +43,7 @@ O relatório informa a **data-base** (data e hora da consulta) e as **fontes** u
 | Nível | Quando |
 |---|---|
 | **CRÍTICO** | a versão definida está sem suporte (**EOL**) ou é inválida |
-| **AVISO** | a definida está atrás da LTS mais recente; a definida não é LTS; o pacote não tem LTS; o suporte acaba em menos de 180 dias; a fonte está indisponível |
+| **AVISO** | a definida está atrás da mais recente; o produto tem LTS e a definida não é LTS; o suporte acaba em menos de 180 dias; a fonte está indisponível |
 | **INFO** | há uma correção (patch) no mesmo ciclo da versão definida |
 
 ### Código de saída (para cron e CI)
@@ -66,7 +66,7 @@ definida = "26"      # ciclo ("26") ou versão exata ("26.13.0")
 
 Os slugs do endoflife.date estão em <https://endoflife.date/api/v1/products/>. Alguns exemplos: `python`, `postgresql`, `nodejs`, `django`, `docker-engine`, `nginx`, `redis`, `mysql`, `ubuntu`.
 
-Só o endoflife.date informa LTS. Pacotes com fonte `pypi` ou `npm` sempre aparecem como "sem LTS". Se o produto existir no endoflife.date, prefira essa fonte, como já é feito com o Django.
+Só o endoflife.date informa LTS. Pacotes com fonte `pypi` ou `npm` mostram a estável mais recente, marcada como "sem LTS". Se o produto existir no endoflife.date, prefira essa fonte, como já é feito com o Django.
 
 ## Testes
 

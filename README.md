@@ -13,6 +13,8 @@ Precisa só do **Python 3.11 ou superior**, sem dependências externas.
 
 ## Instalação (uma vez)
 
+### Linux e macOS
+
 ```bash
 git clone https://github.com/GutoD4C/verificador-versoes.git
 cd verificador-versoes
@@ -20,6 +22,26 @@ cd verificador-versoes
 ```
 
 O `instalar.sh` cria o comando `verificar-versoes` em `~/.local/bin`, sem precisar de sudo.
+
+### Windows (10 ou 11)
+
+1. Instale o **Python 3.11 ou superior** em <https://www.python.org/downloads/>. Na instalação, marque **"Add python.exe to PATH"**.
+2. Baixe o repositório: `git clone https://github.com/GutoD4C/verificador-versoes.git`. Se não tiver o Git, use **Code > Download ZIP** no GitHub e extraia a pasta.
+3. Abra o **PowerShell** na pasta do repositório e rode:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\instalar.ps1
+   ```
+
+4. **Feche e abra o terminal** e rode `verificar-versoes`.
+
+O `instalar.ps1` coloca a pasta do repositório no PATH do usuário, sem precisar de administrador. Nessa pasta está o `verificar-versoes.cmd`, que é o comando em si. O parâmetro `-ExecutionPolicy Bypass` vale só para essa execução: o Windows bloqueia scripts do PowerShell por padrão.
+
+**Observações para Windows:**
+- **Terminal:** prefira o **Windows Terminal**, que é o padrão no Windows 11. As cores também funcionam no prompt antigo do Windows 10.
+- **Pasta do repositório:** não mova nem apague a pasta depois de instalar. Se mover, rode o `instalar.ps1` de novo na pasta nova.
+- **Sem instalar:** dá para rodar direto com `py verificar_versoes.py` dentro da pasta.
+- **Remover o comando:** apague a pasta do repositório da variável PATH do usuário (Configurações > Sistema > Sobre > Configurações avançadas do sistema > Variáveis de Ambiente).
 
 ## Como usar
 

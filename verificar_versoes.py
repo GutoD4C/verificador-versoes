@@ -239,8 +239,44 @@ def data_br(iso: str | None) -> str:
 # --------------------------------------------------------------------------- #
 # Saída
 # --------------------------------------------------------------------------- #
+_CORES_WINDOWS: bool | None = None
+
+
+def ativar_cores_windows() -> bool:
+    """No Windows, liga o suporte a cores ANSI do console (Windows 10 ou superior)."""
+    global _CORES_WINDOWS
+    if _CORES_WINDOWS is None:
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+            modo = ctypes.c_uint32()
+            _CORES_WINDOWS = bool(
+                kernel32.GetConsoleMode(handle, ctypes.byref(modo))
+                and kernel32.SetConsoleMode(handle, modo.value | 0x0004))  # VT processing
+        except (AttributeError, OSError):
+            _CORES_WINDOWS = False
+    return _CORES_WINDOWS
+
+
 def usar_cor() -> bool:
-    return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+    if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+        return False
+    return ativar_cores_windows() if os.name == "nt" else True
+
+
+def saida_utf8() -> None:
+    """Grava sempre em UTF-8, para símbolos como → e ★ não darem erro.
+
+    No Windows, a saída redirecionada para arquivo usa por padrão a codificação
+    cp1252, que não tem esses símbolos.
+    """
+    for fluxo in (sys.stdout, sys.stderr):
+        try:
+            if (fluxo.encoding or "").lower().replace("-", "") != "utf8":
+                fluxo.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
 
 def colorir(texto: str, nivel: int) -> str:
@@ -708,6 +744,7 @@ def codigo_saida(pior: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    saida_utf8()
     p = argparse.ArgumentParser(
         description="Compara a versão informada com a mais recente (LTS quando houver). "
                     "Sem opções, abre a lista interativa de pacotes.")

@@ -29,24 +29,6 @@ Em qualquer pasta do terminal, rode **um único comando**:
 verificar-versoes
 ```
 
-O programa abre um menu e conduz a verificação:
-
-1. **Escolha como encontrar o pacote:**
-   - `1` **Consultar a biblioteca**: lista com 37 pacotes mais usados, por categoria (linguagens, bancos de dados, servidores, sistemas operacionais e frameworks);
-   - `2` **Pesquisar diretamente**: digite parte do nome (ex.: `maria`, `java`, `redis`). A pesquisa cobre a biblioteca e os cerca de 500 produtos do endoflife.date. Quando não acha, procura no PyPI e no npm. Use `pypi:nome` ou `npm:nome` para ir direto a uma biblioteca.
-2. **Confirme** se é aquele pacote. Nessa tela aparecem as versões com suporte e a mais recente, consultadas online naquele momento.
-3. **Informe a versão** em uso (ex.: `16.10`, `3.12.3`, `24.1.0`).
-4. **Adicione mais** um pacote à lista, **remova** algum ou **siga** para a verificação.
-5. Veja o relatório com a versão definida, a mais recente e os alertas. Depois, escolha se quer fazer outra verificação.
-
-```text
-=== Verificador de versões ===
-Como deseja escolher o pacote?
-  1) Consultar a biblioteca (pacotes mais usados)
-  2) Pesquisar diretamente
-  q) Sair
-```
-
 ### Dados sempre online
 
 Nada fica fixo no código. A cada execução, o programa busca nas fontes oficiais:

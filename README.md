@@ -87,14 +87,14 @@ No menu interativo, a mesma função aparece como a terceira opção:
 ```text
 1) Consultar a biblioteca (pacotes mais usados)
 2) Pesquisar diretamente
-3) Verificar todos os pacotes instalados
+3) Verificar ferramentas de desenvolvimento instaladas
 ```
 
-Esse modo examina as distribuições instaladas no **Python que executa o comando**
-(incluindo o ambiente virtual ativo) e os pacotes **npm globais**. Se o npm não
-estiver instalado, os pacotes Python ainda serão verificados e o relatório mostrará
-um aviso. Pacotes de sistema operacional (`apt`, `dnf`, `brew` etc.) não são
-incluídos, pois cada gerenciador exige uma fonte e regras de versão próprias.
+Esse modo examina apenas ferramentas que interferem diretamente no ambiente de
+desenvolvimento: **Python, PostgreSQL, Node.js, npm, Git, Docker Engine, Go, PHP,
+Ruby, Rust e .NET**. Só entram no relatório as ferramentas realmente encontradas
+no computador; bibliotecas internas do Python e pacotes do sistema operacional não
+são listados.
 
 O relatório informa a **data-base** (data e hora da consulta) e as **fontes** usadas.
 
@@ -154,8 +154,8 @@ Os testes rodam offline e cobrem a lógica de comparação.
 
 ### 1.1.0
 
-- Adicionado `--instalados` para descobrir e verificar todos os pacotes Python do
-  ambiente atual e os pacotes npm globais.
+- Adicionado `--instalados` para descobrir e verificar linguagens, bancos de dados
+  e ferramentas que compõem o ambiente de desenvolvimento.
 - O modo pode ser combinado com `--json` e informa falhas de descoberta sem
   interromper os demais ecossistemas.
 

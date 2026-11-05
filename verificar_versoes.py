@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.metadata
 import json
 import os
 import re
@@ -160,59 +159,60 @@ BUSCADORES = {"endoflife": ciclos_endoflife, "pypi": ciclos_pypi, "npm": ciclos_
 
 
 # --------------------------------------------------------------------------- #
-# Descoberta de pacotes instalados
+# Descoberta da stack de desenvolvimento instalada
 # --------------------------------------------------------------------------- #
-def pacotes_python_instalados() -> list[dict]:
-    """Lista as distribuições instaladas no ambiente do Python em execução."""
-    pacotes: dict[str, dict] = {}
-    for dist in importlib.metadata.distributions():
-        nome = (dist.metadata.get("Name") or "").strip()
-        if not nome or not dist.version:
-            continue
-        ident = re.sub(r"[-_.]+", "-", nome).lower()
-        pacotes[ident] = {
-            "nome": nome, "fonte": "pypi", "id": ident,
-            "definida": str(dist.version),
-        }
-    return sorted(pacotes.values(), key=lambda p: p["nome"].casefold())
+FERRAMENTAS_DESENVOLVIMENTO = [
+    # nome exibido, fonte, identificador na fonte, comando de versão
+    ("PostgreSQL", "endoflife", "postgresql", ("psql", "--version")),
+    ("Node.js", "endoflife", "nodejs", ("node", "--version")),
+    ("npm", "npm", "npm", ("npm", "--version")),
+    ("Git", "endoflife", "git", ("git", "--version")),
+    ("Docker Engine", "endoflife", "docker-engine", ("docker", "--version")),
+    ("Go", "endoflife", "go", ("go", "version")),
+    ("PHP", "endoflife", "php", ("php", "--version")),
+    ("Ruby", "endoflife", "ruby", ("ruby", "--version")),
+    ("Rust", "endoflife", "rust", ("rustc", "--version")),
+    (".NET", "endoflife", "dotnet", ("dotnet", "--version")),
+]
 
 
-def pacotes_npm_instalados() -> tuple[list[dict], str | None]:
-    """Lista pacotes npm globais; a ausência do npm não impede a verificação."""
-    npm = shutil.which("npm")
-    if not npm:
-        return [], "npm não encontrado; pacotes npm globais não foram verificados"
+def detectar_ferramenta(nome: str, fonte: str, ident: str,
+                        comando: tuple[str, ...]) -> tuple[dict | None, str | None]:
+    """Detecta uma ferramenta pelo PATH e extrai sua versão instalada."""
+    executavel = shutil.which(comando[0])
+    if not executavel:
+        return None, None
     try:
         proc = subprocess.run(
-            [npm, "ls", "-g", "--depth=0", "--json"],
+            [executavel, *comando[1:]],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=TIMEOUT, check=False,
         )
-        dados = json.loads(proc.stdout or "{}")
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
-        return [], f"não foi possível listar pacotes npm globais: {e}"
-
-    pacotes = []
-    for nome, info in (dados.get("dependencies") or {}).items():
-        instalada = info.get("version") if isinstance(info, dict) else None
-        if instalada:
-            pacotes.append({
-                "nome": nome, "fonte": "npm", "id": nome,
-                "definida": str(instalada),
-            })
-    aviso = None
-    if proc.returncode and not pacotes:
-        detalhe = (proc.stderr or "npm retornou erro").strip().splitlines()[-1]
-        aviso = f"não foi possível listar pacotes npm globais: {detalhe}"
-    return sorted(pacotes, key=lambda p: p["nome"].casefold()), aviso
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, f"não foi possível identificar a versão de {nome}: {e}"
+    saida = "\n".join(x for x in (proc.stdout, proc.stderr) if x).strip()
+    instalada = versao(saida)
+    if proc.returncode or not instalada:
+        return None, f"não foi possível identificar a versão de {nome}"
+    return {
+        "nome": nome, "fonte": fonte, "id": ident,
+        "definida": fmt(instalada),
+    }, None
 
 
 def descobrir_pacotes_instalados() -> tuple[list[dict], list[str]]:
-    """Descobre pacotes Python do ambiente atual e pacotes npm globais."""
-    pacotes = pacotes_python_instalados()
-    npm, aviso_npm = pacotes_npm_instalados()
-    pacotes.extend(npm)
-    avisos = [aviso_npm] if aviso_npm else []
+    """Descobre somente ferramentas que compõem uma stack de desenvolvimento."""
+    pacotes = [{
+        "nome": "Python", "fonte": "endoflife", "id": "python",
+        "definida": fmt(sys.version_info[:3]),
+    }]
+    avisos = []
+    for especificacao in FERRAMENTAS_DESENVOLVIMENTO:
+        pacote, aviso = detectar_ferramenta(*especificacao)
+        if pacote:
+            pacotes.append(pacote)
+        if aviso:
+            avisos.append(aviso)
     return pacotes, avisos
 
 
@@ -749,7 +749,7 @@ def tela_inicio(pacotes: list[dict]) -> str:
     print("Como deseja escolher o pacote?")
     print("  1) Consultar a biblioteca (pacotes mais usados)")
     print("  2) Pesquisar diretamente")
-    print("  3) Verificar todos os pacotes instalados")
+    print("  3) Verificar ferramentas de desenvolvimento instaladas")
     validas = ["1", "2", "3", "q"]
     if pacotes:
         print(f"  4) Seguir para a verificação ({len(pacotes)} na lista)")
@@ -935,7 +935,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-c", "--config", default=None,
                    help="usa outro arquivo de configuração (implica --arquivo)")
     p.add_argument("-i", "--instalados", action="store_true",
-                   help="verifica pacotes Python instalados e pacotes npm globais")
+                   help="verifica linguagens, bancos e ferramentas de desenvolvimento instaladas")
     p.add_argument("--json", action="store_true",
                    help="saída em JSON (usa --arquivo, salvo com --instalados)")
     args = p.parse_args(argv)

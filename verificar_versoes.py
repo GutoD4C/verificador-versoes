@@ -46,7 +46,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSAO = "1.2.0"
+VERSAO = "1.2.1"
 USER_AGENT = f"verificador-versoes/{VERSAO}"
 TIMEOUT = 15  # segundos por consulta
 DIAS_AVISO_EOL = 180  # avisa quando o fim do suporte estiver a menos disso
@@ -413,13 +413,19 @@ def imprimir_log_fragilidades(resultados: list[Resultado]) -> None:
         if r.fragilidades:
             print(f"  [{colorir('CRÍTICO', CRITICO)}] {r.nome} {fmt(r.definida)}: "
                   f"{len(r.fragilidades)} vulnerabilidade(s) conhecida(s)")
-            for frag in r.fragilidades:
+            for frag in r.fragilidades[:1]:
                 sev = f" · severidade {frag.severidade}" if frag.severidade else ""
                 cvss = f" · CVSS {frag.cvss}" if frag.cvss is not None else ""
                 cwes = f" · {', '.join(frag.cwes)}" if frag.cwes else ""
-                print(f"    - {frag.ident} · fonte {frag.fonte}{sev}{cvss}{cwes}: {frag.resumo}")
+                resumo = " ".join(frag.resumo.split())
+                if len(resumo) > 140:
+                    resumo = resumo[:137].rstrip() + "..."
+                print(f"    - {frag.ident} · {frag.fonte}{sev}{cvss}{cwes}: {resumo}")
                 if frag.url:
                     print(f"      {frag.url}")
+            restantes = len(r.fragilidades) - 1
+            if restantes > 0:
+                print(f"    ... e mais {restantes} vulnerabilidade(s); use --json para detalhes.")
         else:
             print(f"  [INFO] {r.nome} {fmt(r.definida)}: {r.log_fragilidades}")
 
@@ -892,6 +898,14 @@ FORMULAS_BREW = {
     "git": "git", "docker-engine": "docker", "go": "go", "php": "php", "ruby": "ruby",
     "rust": "rust", "dotnet": "dotnet",
 }
+PACOTES_APT = {
+    "python": ["python3"], "postgresql": ["postgresql", "postgresql-{maior}",
+                                                  "postgresql-client-{maior}"],
+    "nodejs": ["nodejs"], "npm": ["npm"], "git": ["git"],
+    "docker-engine": ["docker-ce", "docker.io"], "go": ["golang-go"],
+    "php": ["php"], "ruby": ["ruby"], "rust": ["rustc"],
+    "dotnet": ["dotnet-sdk-{maior}.0"],
+}
 IDS_WINGET = {
     "python": "Python.Python.3", "postgresql": "PostgreSQL.PostgreSQL",
     "nodejs": "OpenJS.NodeJS.LTS", "git": "Git.Git", "docker-engine": "Docker.DockerDesktop",
@@ -907,18 +921,20 @@ def comando_atualizacao(pacote: dict) -> list[str] | None:
         return ["brew", "upgrade", FORMULAS_BREW[ident]]
     if os.name == "nt" and shutil.which("winget") and ident in IDS_WINGET:
         return ["winget", "upgrade", "--id", IDS_WINGET[ident], "--exact"]
-    if ident == "npm" and shutil.which("npm"):
-        return [shutil.which("npm") or "npm", "install", "-g", "npm@latest"]
-    if shutil.which("apt-get") and shutil.which("dpkg-query") and pacote.get("executavel"):
-        caminho = os.path.realpath(pacote["executavel"])
+    if shutil.which("apt-get") and shutil.which("dpkg-query") and ident in PACOTES_APT:
+        maior = str(pacote.get("definida", "")).split(".")[0]
+        candidatos = [nome.format(maior=maior) for nome in PACOTES_APT[ident]]
         proc = subprocess.run(
-            ["dpkg-query", "-S", caminho], capture_output=True, text=True,
+            ["dpkg-query", "-W", "-f=${binary:Package}\n", *candidatos],
+            capture_output=True, text=True,
             encoding="utf-8", errors="replace", check=False,
         )
-        if proc.returncode == 0 and ":" in proc.stdout:
-            nome_deb = proc.stdout.split(":", 1)[0].strip()
+        instalados = [linha.strip() for linha in proc.stdout.splitlines() if linha.strip()]
+        if instalados:
             prefixo = ["sudo"] if shutil.which("sudo") else []
-            return [*prefixo, "apt-get", "install", "--only-upgrade", nome_deb]
+            return [*prefixo, "apt-get", "install", "--only-upgrade", *instalados]
+    if ident == "npm" and shutil.which("npm"):
+        return [shutil.which("npm") or "npm", "install", "-g", "npm@latest"]
     return None
 
 
@@ -938,11 +954,12 @@ def oferecer_atualizacoes(pacotes: list[dict], resultados: list[Resultado]) -> N
     for n, (pacote, resultado, _comando) in enumerate(candidatos, 1):
         print(f"  {n}) {pacote['nome']}: {fmt(resultado.definida)} → "
               f"{fmt(resultado.mais_recente)}")
-    texto = perguntar("Números para atualizar, separados por vírgula (Enter = cancelar): ").strip()
+    texto = perguntar("Números separados por vírgula, ou 't' para todas (Enter = cancelar): ").strip()
     if not texto:
         return
     try:
-        indices = sorted({int(x.strip()) for x in texto.split(",")})
+        indices = (list(range(1, len(candidatos) + 1)) if texto.lower() == "t"
+                   else sorted({int(x.strip()) for x in texto.split(",")}))
         if not indices or indices[0] < 1 or indices[-1] > len(candidatos):
             raise ValueError
     except ValueError:

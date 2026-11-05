@@ -29,7 +29,7 @@ def mensagens(res):
 
 class TestVersao(unittest.TestCase):
     def test_versao_do_programa(self):
-        self.assertEqual(VERSAO, "1.2.0")
+        self.assertEqual(VERSAO, "1.2.1")
 
     def test_extrai_versao(self):
         self.assertEqual(versao("18.6"), (18, 6))
@@ -222,12 +222,15 @@ class TestPacotesInstalados(unittest.TestCase):
         which.side_effect = lambda nome: f"/usr/bin/{nome}" if nome in {
             "apt-get", "dpkg-query", "sudo",
         } else None
-        run.return_value = unittest.mock.Mock(returncode=0, stdout="postgresql-client-16: /usr/bin/psql")
+        run.return_value = unittest.mock.Mock(
+            returncode=1, stdout="postgresql-16\npostgresql-client-16\n",
+        )
         comando = comando_atualizacao({
             "id": "postgresql", "executavel": "/usr/bin/psql",
         })
         self.assertEqual(comando, [
-            "sudo", "apt-get", "install", "--only-upgrade", "postgresql-client-16",
+            "sudo", "apt-get", "install", "--only-upgrade",
+            "postgresql-16", "postgresql-client-16",
         ])
 
     @patch("verificar_versoes.perguntar", return_value="3")

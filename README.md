@@ -1,6 +1,6 @@
 # Verificador de versões
 
-**Versão atual: 1.2.0**
+**Versão atual: 1.2.1**
 
 Script básico que compara, para cada pacote (PostgreSQL, Python, Node.js etc.):
 
@@ -160,6 +160,14 @@ python3 -m unittest -v
 Os testes rodam offline e cobrem a lógica de comparação.
 
 ## Histórico de alterações
+
+### 1.2.1
+
+- Log de vulnerabilidades resumido a uma CVE por ferramenta, com descrição de
+  uma linha; os detalhes completos continuam disponíveis em `--json`.
+- Corrigida a atualização via `apt` para incluir os pacotes instalados da ferramenta,
+  incluindo servidor e cliente do PostgreSQL.
+- Adicionada a seleção `t` para atualizar todas as ferramentas oferecidas.
 
 ### 1.2.0
 

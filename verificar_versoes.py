@@ -41,7 +41,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-USER_AGENT = "verificador-versoes/1.0"
+VERSAO = "1.0.1"
+USER_AGENT = f"verificador-versoes/{VERSAO}"
 TIMEOUT = 15  # segundos por consulta
 DIAS_AVISO_EOL = 180  # avisa quando o fim do suporte estiver a menos disso
 
@@ -52,6 +53,8 @@ COR = {OK: "\033[32m", INFO: "\033[36m", AVISO: "\033[33m", CRITICO: "\033[31m"}
 FIM_COR = "\033[0m"
 
 FONTES = {"endoflife": "endoflife.date", "pypi": "PyPI", "npm": "npm"}
+ECOSSISTEMAS_OSV = {"pypi": "PyPI", "npm": "npm"}
+URL_OSV = "https://api.osv.dev/v1/query"
 
 
 # --------------------------------------------------------------------------- #
@@ -155,6 +158,14 @@ BUSCADORES = {"endoflife": ciclos_endoflife, "pypi": ciclos_pypi, "npm": ciclos_
 # Avaliação
 # --------------------------------------------------------------------------- #
 @dataclass
+class Fragilidade:
+    """Vulnerabilidade conhecida retornada pelo OSV para a versão exata."""
+    ident: str
+    resumo: str
+    severidade: str | None = None
+
+
+@dataclass
 class Resultado:
     nome: str
     fonte: str
@@ -162,10 +173,13 @@ class Resultado:
     mais_recente: tuple[int, ...] | None = None
     lts: bool = False  # se a mais recente é LTS
     alertas: list[tuple[int, str]] = field(default_factory=list)
+    fragilidades: list[Fragilidade] = field(default_factory=list)
+    log_fragilidades: str = "não consultado"
 
     @property
     def nivel(self) -> int:
-        return max((n for n, _ in self.alertas), default=OK)
+        nivel_alertas = max((n for n, _ in self.alertas), default=OK)
+        return max(nivel_alertas, CRITICO if self.fragilidades else OK)
 
 
 def avaliar(nome: str, fonte: str, definida_txt: str, ciclos: list[Ciclo],
@@ -308,6 +322,23 @@ def imprimir_tabela(resultados: list[Resultado], data_base: str) -> None:
     else:
         print("\nNenhum alerta: todas as versões definidas estão na mais recente.")
 
+    imprimir_log_fragilidades(resultados)
+
+
+def imprimir_log_fragilidades(resultados: list[Resultado]) -> None:
+    """Exibe ao final um log separado de vulnerabilidades conhecidas."""
+    print("\nLog de possíveis fragilidades (OSV):")
+    for r in resultados:
+        if r.fragilidades:
+            print(f"  [{colorir('CRÍTICO', CRITICO)}] {r.nome} {fmt(r.definida)}: "
+                  f"{len(r.fragilidades)} vulnerabilidade(s) conhecida(s)")
+            for frag in r.fragilidades:
+                sev = f" · severidade {frag.severidade}" if frag.severidade else ""
+                print(f"    - {frag.ident}{sev}: {frag.resumo}")
+                print(f"      https://osv.dev/vulnerability/{frag.ident}")
+        else:
+            print(f"  [INFO] {r.nome} {fmt(r.definida)}: {r.log_fragilidades}")
+
 
 def rotulo_recente(r: Resultado) -> str:
     if not r.mais_recente:
@@ -324,6 +355,8 @@ def anotar_github(resultados: list[Resultado], data_base: str) -> None:
             if n >= AVISO:
                 tipo = "error" if n == CRITICO else "warning"
                 print(f"::{tipo} title={r.nome}::{m}")
+        for frag in r.fragilidades:
+            print(f"::error title={r.nome} - {frag.ident}::{frag.resumo}")
     resumo = os.environ.get("GITHUB_STEP_SUMMARY")
     if resumo:
         with open(resumo, "a", encoding="utf-8") as f:
@@ -338,6 +371,63 @@ def anotar_github(resultados: list[Resultado], data_base: str) -> None:
 # --------------------------------------------------------------------------- #
 # Verificação (comum aos dois modos)
 # --------------------------------------------------------------------------- #
+def _post_json(url: str, dados: dict):
+    corpo = json.dumps(dados).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=corpo, method="POST",
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json",
+                 "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        return json.load(resp)
+
+
+def severidade_osv(vuln: dict) -> str | None:
+    """Obtém um rótulo legível sem tentar recalcular vetores CVSS."""
+    valor = vuln.get("database_specific", {}).get("severity")
+    if isinstance(valor, str) and valor:
+        return valor.upper()
+    for afetado in vuln.get("affected", []):
+        valor = afetado.get("ecosystem_specific", {}).get("severity")
+        if isinstance(valor, str) and valor:
+            return valor.upper()
+    severidades = vuln.get("severity") or []
+    if severidades:
+        tipo = severidades[0].get("type")
+        return tipo.replace("_", " ") if tipo else None
+    return None
+
+
+def consultar_fragilidades(pacote: dict, resultado: Resultado) -> None:
+    """Preenche o resultado com vulnerabilidades do OSV quando a consulta é inequívoca."""
+    fonte = pacote["fonte"]
+    ecossistema = ECOSSISTEMAS_OSV.get(fonte)
+    if not ecossistema:
+        resultado.log_fragilidades = (
+            "não verificável automaticamente (produto sem ecossistema preciso no OSV)"
+        )
+        return
+    definida = str(pacote["definida"]).strip().lstrip("vV")
+    if not re.fullmatch(r"\d+(?:\.\d+)+", definida):
+        resultado.log_fragilidades = "não verificada: informe a versão completa"
+        return
+    try:
+        dados = _post_json(URL_OSV, {
+            "version": definida,
+            "package": {"name": pacote["id"], "ecosystem": ecossistema},
+        })
+        resultado.fragilidades = [Fragilidade(
+            ident=v.get("id", "OSV sem identificador"),
+            resumo=v.get("summary") or "sem resumo disponível",
+            severidade=severidade_osv(v),
+        ) for v in dados.get("vulns", [])]
+        resultado.log_fragilidades = (
+            "nenhuma vulnerabilidade conhecida encontrada; isso não garante ausência de falhas"
+        )
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as e:
+        resultado.log_fragilidades = f"consulta indisponível: {e}"
+
+
 def verificar(pacotes: list[dict], hoje: dt.date) -> list[Resultado]:
     """Consulta as fontes (em paralelo) e avalia cada pacote {nome, fonte, id, definida}."""
     def consultar(chave: tuple[str, str]):
@@ -362,6 +452,8 @@ def verificar(pacotes: list[dict], hoje: dt.date) -> list[Resultado]:
                                         alertas=[(AVISO, obtido)]))
         else:
             resultados.append(avaliar(pac["nome"], pac["fonte"], str(pac["definida"]), obtido, hoje))
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        list(ex.map(lambda par: consultar_fragilidades(*par), zip(pacotes, resultados)))
     return resultados
 
 
@@ -748,6 +840,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description="Compara a versão informada com a mais recente (LTS quando houver). "
                     "Sem opções, abre a lista interativa de pacotes.")
+    p.add_argument("--version", action="version", version=f"%(prog)s {VERSAO}")
     p.add_argument("-a", "--arquivo", action="store_true",
                    help="usa a lista do arquivo versoes.toml em vez da seleção interativa")
     p.add_argument("-c", "--config", default=None,
@@ -780,6 +873,11 @@ def main(argv: list[str] | None = None) -> int:
                 "lts": r.lts,
                 "status": ROTULO[r.nivel],
                 "alertas": [{"nivel": ROTULO[n], "mensagem": m} for n, m in r.alertas],
+                "fragilidades": [{
+                    "id": v.ident, "resumo": v.resumo, "severidade": v.severidade,
+                    "url": f"https://osv.dev/vulnerability/{v.ident}",
+                } for v in r.fragilidades],
+                "log_fragilidades": r.log_fragilidades,
             } for r in resultados],
         }, ensure_ascii=False, indent=2))
     else:

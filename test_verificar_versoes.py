@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from verificar_versoes import (AVISO, CATALOGO, CRITICO, OK, VERSAO, Ciclo, Fragilidade, Item,
                                Resultado, avaliar, comparar, consultar_fragilidades,
-                               descobrir_pacotes_instalados, detectar_ferramenta, normalizar,
+                               comando_atualizacao, descobrir_pacotes_instalados,
+                               detectar_ferramenta, fragilidades_nvd, normalizar,
                                modo_interativo,
                                pesquisar, severidade_osv, tela_inicio, versao)
 
@@ -28,7 +29,7 @@ def mensagens(res):
 
 class TestVersao(unittest.TestCase):
     def test_versao_do_programa(self):
-        self.assertEqual(VERSAO, "1.1.0")
+        self.assertEqual(VERSAO, "1.2.0")
 
     def test_extrai_versao(self):
         self.assertEqual(versao("18.6"), (18, 6))
@@ -159,6 +160,40 @@ class TestFragilidades(unittest.TestCase):
         )
         self.assertIn("versão completa", res.log_fragilidades)
 
+    @patch("verificar_versoes.buscar_json")
+    def test_consulta_nvd_por_cpe_extrai_cvss_e_cwe(self, buscar):
+        buscar.return_value = {"vulnerabilities": [{"cve": {
+            "id": "CVE-2026-9999",
+            "descriptions": [{"lang": "en", "value": "Falha no produto"}],
+            "metrics": {"cvssMetricV31": [{"cvssData": {
+                "baseScore": 9.8, "baseSeverity": "CRITICAL",
+            }}]},
+            "weaknesses": [{"description": [{"value": "CWE-787"}]}],
+            "configurations": [{"nodes": [{"cpeMatch": [{
+                "vulnerable": True,
+                "criteria": "cpe:2.3:a:postgresql:postgresql:*:*:*:*:*:*:*:*",
+            }]}]}],
+        }}]}
+        frag = fragilidades_nvd("postgresql", "16.4")[0]
+        self.assertEqual(frag.ident, "CVE-2026-9999")
+        self.assertEqual(frag.cvss, 9.8)
+        self.assertEqual(frag.cwes, ["CWE-787"])
+        self.assertIn("cpeName=", buscar.call_args.args[0])
+
+    @patch("verificar_versoes.buscar_json")
+    def test_nvd_ignora_produto_usado_apenas_como_plataforma(self, buscar):
+        buscar.return_value = {"vulnerabilities": [{"cve": {
+            "id": "CVE-2009-2943", "descriptions": [], "metrics": {},
+            "configurations": [{"nodes": [{"cpeMatch": [{
+                "vulnerable": False,
+                "criteria": "cpe:2.3:a:postgresql:postgresql:*:*:*:*:*:*:*:*",
+            }, {
+                "vulnerable": True,
+                "criteria": "cpe:2.3:a:ocaml:postgresql-ocaml:1.5.4:*:*:*:*:*:*:*",
+            }]}]}],
+        }}]}
+        self.assertEqual(fragilidades_nvd("postgresql", "16.15"), [])
+
 
 class TestPacotesInstalados(unittest.TestCase):
     @patch("verificar_versoes.subprocess.run")
@@ -180,6 +215,20 @@ class TestPacotesInstalados(unittest.TestCase):
         pacotes, avisos = descobrir_pacotes_instalados()
         self.assertEqual([p["id"] for p in pacotes], ["python"])
         self.assertEqual(avisos, [])
+
+    @patch("verificar_versoes.subprocess.run")
+    @patch("verificar_versoes.shutil.which")
+    def test_monta_atualizacao_apt_do_pacote_proprietario(self, which, run):
+        which.side_effect = lambda nome: f"/usr/bin/{nome}" if nome in {
+            "apt-get", "dpkg-query", "sudo",
+        } else None
+        run.return_value = unittest.mock.Mock(returncode=0, stdout="postgresql-client-16: /usr/bin/psql")
+        comando = comando_atualizacao({
+            "id": "postgresql", "executavel": "/usr/bin/psql",
+        })
+        self.assertEqual(comando, [
+            "sudo", "apt-get", "install", "--only-upgrade", "postgresql-client-16",
+        ])
 
     @patch("verificar_versoes.perguntar", return_value="3")
     def test_pacotes_instalados_sao_terceira_opcao(self, _perguntar):

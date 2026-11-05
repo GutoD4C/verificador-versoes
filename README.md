@@ -1,6 +1,6 @@
 # Verificador de versões
 
-**Versão atual: 1.1.0**
+**Versão atual: 1.2.0**
 
 Script básico que compara, para cada pacote (PostgreSQL, Python, Node.js etc.):
 
@@ -96,10 +96,19 @@ Ruby, Rust e .NET**. Só entram no relatório as ferramentas realmente encontrad
 no computador; bibliotecas internas do Python e pacotes do sistema operacional não
 são listados.
 
+Depois da verificação interativa, o programa permite selecionar individualmente as
+ferramentas desatualizadas. Antes de executar, mostra os comandos e exige uma segunda
+confirmação. São usados o gerenciador detectado (`apt`, Homebrew, winget ou npm) e o
+pacote proprietário do executável quando ele pode ser identificado com segurança.
+O gerenciador instala a melhor versão disponível nos repositórios configurados no
+sistema, que pode ser anterior à versão mais recente indicada pela fonte online.
+
 O relatório informa a **data-base** (data e hora da consulta) e as **fontes** usadas.
 
 Ao final, o **log de possíveis fragilidades** consulta o banco público
-[OSV](https://osv.dev) para versões completas de pacotes PyPI e npm. Uma
+[OSV](https://osv.dev) para versões completas de pacotes PyPI e npm e o
+[NVD](https://nvd.nist.gov) por CPE explícito para ferramentas como Python,
+PostgreSQL, Node.js e Git. Uma
 vulnerabilidade conhecida torna o resultado **CRÍTICO** e inclui o identificador,
 a severidade disponível e o link do registro. A mensagem “nenhuma vulnerabilidade
 conhecida” não garante que a versão esteja livre de falhas.
@@ -151,6 +160,13 @@ python3 -m unittest -v
 Os testes rodam offline e cobrem a lógica de comparação.
 
 ## Histórico de alterações
+
+### 1.2.0
+
+- Adicionada consulta NVD/CPE para ferramentas sem ecossistema OSV, incluindo
+  CVE, severidade, pontuação CVSS, CWE, fonte e link.
+- Adicionada seleção interativa de ferramentas desatualizadas e confirmação dos
+  comandos antes de atualizar pelo gerenciador detectado.
 
 ### 1.1.0
 

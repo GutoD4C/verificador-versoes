@@ -40,12 +40,13 @@ import sys
 import tomllib
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSAO = "1.1.0"
+VERSAO = "1.2.0"
 USER_AGENT = f"verificador-versoes/{VERSAO}"
 TIMEOUT = 15  # segundos por consulta
 DIAS_AVISO_EOL = 180  # avisa quando o fim do suporte estiver a menos disso
@@ -59,6 +60,19 @@ FIM_COR = "\033[0m"
 FONTES = {"endoflife": "endoflife.date", "pypi": "PyPI", "npm": "npm"}
 ECOSSISTEMAS_OSV = {"pypi": "PyPI", "npm": "npm"}
 URL_OSV = "https://api.osv.dev/v1/query"
+URL_NVD = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+CPE_NVD = {
+    "python": "cpe:2.3:a:python:python:{versao}:*:*:*:*:*:*:*",
+    "postgresql": "cpe:2.3:a:postgresql:postgresql:{versao}:*:*:*:*:*:*:*",
+    "nodejs": "cpe:2.3:a:nodejs:node.js:{versao}:*:*:*:*:*:*:*",
+    "git": "cpe:2.3:a:git-scm:git:{versao}:*:*:*:*:*:*:*",
+    "docker-engine": "cpe:2.3:a:docker:docker:{versao}:*:*:*:*:*:*:*",
+    "go": "cpe:2.3:a:golang:go:{versao}:*:*:*:*:*:*:*",
+    "php": "cpe:2.3:a:php:php:{versao}:*:*:*:*:*:*:*",
+    "ruby": "cpe:2.3:a:ruby-lang:ruby:{versao}:*:*:*:*:*:*:*",
+    "rust": "cpe:2.3:a:rust-lang:rust:{versao}:*:*:*:*:*:*:*",
+    "dotnet": "cpe:2.3:a:microsoft:.net:{versao}:*:*:*:*:*:*:*",
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -196,7 +210,7 @@ def detectar_ferramenta(nome: str, fonte: str, ident: str,
         return None, f"não foi possível identificar a versão de {nome}"
     return {
         "nome": nome, "fonte": fonte, "id": ident,
-        "definida": fmt(instalada),
+        "definida": fmt(instalada), "executavel": executavel,
     }, None
 
 
@@ -204,7 +218,7 @@ def descobrir_pacotes_instalados() -> tuple[list[dict], list[str]]:
     """Descobre somente ferramentas que compõem uma stack de desenvolvimento."""
     pacotes = [{
         "nome": "Python", "fonte": "endoflife", "id": "python",
-        "definida": fmt(sys.version_info[:3]),
+        "definida": fmt(sys.version_info[:3]), "executavel": sys.executable,
     }]
     avisos = []
     for especificacao in FERRAMENTAS_DESENVOLVIMENTO:
@@ -225,6 +239,10 @@ class Fragilidade:
     ident: str
     resumo: str
     severidade: str | None = None
+    cvss: float | None = None
+    cwes: list[str] = field(default_factory=list)
+    fonte: str = "OSV"
+    url: str | None = None
 
 
 @dataclass
@@ -390,15 +408,18 @@ def imprimir_tabela(resultados: list[Resultado], data_base: str,
 
 def imprimir_log_fragilidades(resultados: list[Resultado]) -> None:
     """Exibe ao final um log separado de vulnerabilidades conhecidas."""
-    print("\nLog de possíveis fragilidades (OSV):")
+    print("\nLog de possíveis fragilidades (OSV + NVD):")
     for r in resultados:
         if r.fragilidades:
             print(f"  [{colorir('CRÍTICO', CRITICO)}] {r.nome} {fmt(r.definida)}: "
                   f"{len(r.fragilidades)} vulnerabilidade(s) conhecida(s)")
             for frag in r.fragilidades:
                 sev = f" · severidade {frag.severidade}" if frag.severidade else ""
-                print(f"    - {frag.ident}{sev}: {frag.resumo}")
-                print(f"      https://osv.dev/vulnerability/{frag.ident}")
+                cvss = f" · CVSS {frag.cvss}" if frag.cvss is not None else ""
+                cwes = f" · {', '.join(frag.cwes)}" if frag.cwes else ""
+                print(f"    - {frag.ident} · fonte {frag.fonte}{sev}{cvss}{cwes}: {frag.resumo}")
+                if frag.url:
+                    print(f"      {frag.url}")
         else:
             print(f"  [INFO] {r.nome} {fmt(r.definida)}: {r.log_fragilidades}")
 
@@ -461,32 +482,81 @@ def severidade_osv(vuln: dict) -> str | None:
     return None
 
 
+def fragilidades_nvd(ident: str, definida: str) -> list[Fragilidade]:
+    """Consulta o NVD com um CPE explícito do produto e da versão instalada."""
+    modelo = CPE_NVD.get(ident)
+    if not modelo:
+        raise KeyError(f"produto {ident!r} sem mapeamento CPE")
+    cpe = modelo.format(versao=definida)
+    dados = buscar_json(f"{URL_NVD}?{urllib.parse.urlencode({'cpeName': cpe})}")
+    fragilidades = []
+    for item in dados.get("vulnerabilities", []):
+        cve = item.get("cve", {})
+        partes_produto = cpe.split(":")[3:5]
+        correspondencias = [m for config in cve.get("configurations", [])
+                             for node in config.get("nodes", [])
+                             for m in node.get("cpeMatch", [])]
+        if not any(m.get("vulnerable") is True
+                   and m.get("criteria", "").split(":")[3:5] == partes_produto
+                   for m in correspondencias):
+            continue
+        descricoes = cve.get("descriptions", [])
+        resumo = next((d.get("value") for d in descricoes if d.get("lang") == "en"),
+                      "sem resumo disponível")
+        metrica = None
+        for chave in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
+            if cve.get("metrics", {}).get(chave):
+                metrica = cve["metrics"][chave][0].get("cvssData", {})
+                break
+        cwes = sorted({d.get("value") for w in cve.get("weaknesses", [])
+                       for d in w.get("description", []) if d.get("value", "").startswith("CWE-")})
+        ident_cve = cve.get("id", "CVE sem identificador")
+        fragilidades.append(Fragilidade(
+            ident=ident_cve, resumo=resumo,
+            severidade=metrica.get("baseSeverity") if metrica else None,
+            cvss=metrica.get("baseScore") if metrica else None,
+            cwes=cwes, fonte="NVD",
+            url=f"https://nvd.nist.gov/vuln/detail/{ident_cve}",
+        ))
+    return fragilidades
+
+
 def consultar_fragilidades(pacote: dict, resultado: Resultado) -> None:
-    """Preenche o resultado com vulnerabilidades do OSV quando a consulta é inequívoca."""
+    """Consulta OSV para pacotes e NVD/CPE para ferramentas de desenvolvimento."""
     fonte = pacote["fonte"]
     ecossistema = ECOSSISTEMAS_OSV.get(fonte)
-    if not ecossistema:
-        resultado.log_fragilidades = (
-            "não verificável automaticamente (produto sem ecossistema preciso no OSV)"
-        )
-        return
     definida = str(pacote["definida"]).strip().lstrip("vV")
     if not re.fullmatch(r"\d+(?:\.\d+)+", definida):
         resultado.log_fragilidades = "não verificada: informe a versão completa"
         return
     try:
-        dados = _post_json(URL_OSV, {
-            "version": definida,
-            "package": {"name": pacote["id"], "ecosystem": ecossistema},
-        })
-        resultado.fragilidades = [Fragilidade(
-            ident=v.get("id", "OSV sem identificador"),
-            resumo=v.get("summary") or "sem resumo disponível",
-            severidade=severidade_osv(v),
-        ) for v in dados.get("vulns", [])]
-        resultado.log_fragilidades = (
-            "nenhuma vulnerabilidade conhecida encontrada; isso não garante ausência de falhas"
-        )
+        if ecossistema:
+            dados = _post_json(URL_OSV, {
+                "version": definida,
+                "package": {"name": pacote["id"], "ecosystem": ecossistema},
+            })
+            resultado.fragilidades = [Fragilidade(
+                ident=v.get("id", "OSV sem identificador"),
+                resumo=v.get("summary") or "sem resumo disponível",
+                severidade=severidade_osv(v), fonte="OSV",
+                url=f"https://osv.dev/vulnerability/{v.get('id', '')}",
+            ) for v in dados.get("vulns", [])]
+            fonte_log = "OSV"
+        elif pacote["id"] in CPE_NVD:
+            resultado.fragilidades = fragilidades_nvd(pacote["id"], definida)
+            fonte_log = "NVD/CPE"
+        else:
+            resultado.log_fragilidades = "não verificável: produto sem mapeamento OSV ou CPE"
+            return
+        if resultado.fragilidades:
+            resultado.log_fragilidades = (
+                f"{len(resultado.fragilidades)} vulnerabilidade(s) encontrada(s) no {fonte_log}"
+            )
+        else:
+            resultado.log_fragilidades = (
+                f"nenhuma vulnerabilidade conhecida encontrada no {fonte_log}; "
+                "isso não garante ausência de falhas"
+            )
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as e:
         resultado.log_fragilidades = f"consulta indisponível: {e}"
 
@@ -515,7 +585,7 @@ def verificar(pacotes: list[dict], hoje: dt.date) -> list[Resultado]:
                                         alertas=[(AVISO, obtido)]))
         else:
             resultados.append(avaliar(pac["nome"], pac["fonte"], str(pac["definida"]), obtido, hoje))
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=4) as ex:
         list(ex.map(lambda par: consultar_fragilidades(*par), zip(pacotes, resultados)))
     return resultados
 
@@ -817,6 +887,80 @@ def tela_lista(pacotes: list[dict]) -> str:
         print(colorir("  Opção inválida. Digite 1, 2, 3 ou q.", CRITICO))
 
 
+FORMULAS_BREW = {
+    "python": "python", "postgresql": "postgresql", "nodejs": "node", "npm": "npm",
+    "git": "git", "docker-engine": "docker", "go": "go", "php": "php", "ruby": "ruby",
+    "rust": "rust", "dotnet": "dotnet",
+}
+IDS_WINGET = {
+    "python": "Python.Python.3", "postgresql": "PostgreSQL.PostgreSQL",
+    "nodejs": "OpenJS.NodeJS.LTS", "git": "Git.Git", "docker-engine": "Docker.DockerDesktop",
+    "go": "GoLang.Go", "php": "PHP.PHP", "ruby": "RubyInstallerTeam.RubyWithDevKit",
+    "rust": "Rustlang.Rustup", "dotnet": "Microsoft.DotNet.SDK.8",
+}
+
+
+def comando_atualizacao(pacote: dict) -> list[str] | None:
+    """Monta um comando seguro para o gerenciador detectado, sem executá-lo."""
+    ident = pacote["id"]
+    if shutil.which("brew") and ident in FORMULAS_BREW:
+        return ["brew", "upgrade", FORMULAS_BREW[ident]]
+    if os.name == "nt" and shutil.which("winget") and ident in IDS_WINGET:
+        return ["winget", "upgrade", "--id", IDS_WINGET[ident], "--exact"]
+    if ident == "npm" and shutil.which("npm"):
+        return [shutil.which("npm") or "npm", "install", "-g", "npm@latest"]
+    if shutil.which("apt-get") and shutil.which("dpkg-query") and pacote.get("executavel"):
+        caminho = os.path.realpath(pacote["executavel"])
+        proc = subprocess.run(
+            ["dpkg-query", "-S", caminho], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", check=False,
+        )
+        if proc.returncode == 0 and ":" in proc.stdout:
+            nome_deb = proc.stdout.split(":", 1)[0].strip()
+            prefixo = ["sudo"] if shutil.which("sudo") else []
+            return [*prefixo, "apt-get", "install", "--only-upgrade", nome_deb]
+    return None
+
+
+def oferecer_atualizacoes(pacotes: list[dict], resultados: list[Resultado]) -> None:
+    """Permite selecionar ferramentas desatualizadas e confirmar cada atualização."""
+    candidatos = []
+    for pacote, resultado in zip(pacotes, resultados):
+        atrasado = (resultado.definida and resultado.mais_recente
+                    and comparar(resultado.definida, resultado.mais_recente) < 0)
+        comando = comando_atualizacao(pacote) if atrasado else None
+        if comando:
+            candidatos.append((pacote, resultado, comando))
+    if not candidatos:
+        print("\nNenhuma atualização gerenciável automaticamente foi encontrada.")
+        return
+    print(colorir("\nAtualizações disponíveis pelo gerenciador do sistema:", INFO))
+    for n, (pacote, resultado, _comando) in enumerate(candidatos, 1):
+        print(f"  {n}) {pacote['nome']}: {fmt(resultado.definida)} → "
+              f"{fmt(resultado.mais_recente)}")
+    texto = perguntar("Números para atualizar, separados por vírgula (Enter = cancelar): ").strip()
+    if not texto:
+        return
+    try:
+        indices = sorted({int(x.strip()) for x in texto.split(",")})
+        if not indices or indices[0] < 1 or indices[-1] > len(candidatos):
+            raise ValueError
+    except ValueError:
+        print(colorir("Seleção inválida; nenhuma atualização executada.", CRITICO))
+        return
+    escolhidos = [candidatos[i - 1] for i in indices]
+    print("\nComandos que serão executados:")
+    for pacote, _resultado, comando in escolhidos:
+        print(f"  {pacote['nome']}: {' '.join(comando)}")
+    if not confirmar("Executar essas atualizações?", padrao=False):
+        return
+    for pacote, _resultado, comando in escolhidos:
+        print(f"\nAtualizando {pacote['nome']}...")
+        proc = subprocess.run(comando, check=False)
+        if proc.returncode:
+            print(colorir(f"Falha ao atualizar {pacote['nome']} (código {proc.returncode}).", CRITICO))
+
+
 def executar_verificacao(pacotes: list[dict], instalados: bool = False,
                          avisos: list[str] | None = None) -> int:
     print("\nConsultando versões mais recentes...\n")
@@ -826,6 +970,8 @@ def executar_verificacao(pacotes: list[dict], instalados: bool = False,
                     "Instalada" if instalados else "Definida")
     for aviso in avisos or []:
         print(f"\n[AVISO] {aviso}")
+    if instalados and confirmar("\nDeseja selecionar ferramentas para atualizar?", padrao=False):
+        oferecer_atualizacoes(pacotes, resultados)
     return max((r.nivel for r in resultados), default=OK)
 
 
@@ -841,7 +987,7 @@ def modo_interativo() -> int:
         if op == "q":
             return pior_geral
         if op == "3":
-            print("\nDescobrindo pacotes Python e npm instalados...")
+            print("\nDescobrindo ferramentas de desenvolvimento instaladas...")
             instalados, avisos = descobrir_pacotes_instalados()
             if not instalados:
                 print(colorir("Nenhum pacote compatível foi encontrado.", AVISO))
@@ -976,7 +1122,7 @@ def main(argv: list[str] | None = None) -> int:
                 "alertas": [{"nivel": ROTULO[n], "mensagem": m} for n, m in r.alertas],
                 "fragilidades": [{
                     "id": v.ident, "resumo": v.resumo, "severidade": v.severidade,
-                    "url": f"https://osv.dev/vulnerability/{v.ident}",
+                    "cvss": v.cvss, "cwes": v.cwes, "fonte": v.fonte, "url": v.url,
                 } for v in r.fragilidades],
                 "log_fragilidades": r.log_fragilidades,
             } for r in resultados],

@@ -1,5 +1,7 @@
 # Verificador de versões
 
+**Versão atual: 1.0.1**
+
 Script básico que compara, para cada pacote (PostgreSQL, Python, Node.js etc.):
 
 | Versão | De onde vem |
@@ -72,6 +74,17 @@ verificar-versoes -c outro.toml    # outro arquivo
 
 O relatório informa a **data-base** (data e hora da consulta) e as **fontes** usadas.
 
+Ao final, o **log de possíveis fragilidades** consulta o banco público
+[OSV](https://osv.dev) para versões completas de pacotes PyPI e npm. Uma
+vulnerabilidade conhecida torna o resultado **CRÍTICO** e inclui o identificador,
+a severidade disponível e o link do registro. A mensagem “nenhuma vulnerabilidade
+conhecida” não garante que a versão esteja livre de falhas.
+
+Produtos consultados pelo `endoflife.date` não são associados automaticamente a
+um ecossistema OSV, pois uma correspondência apenas pelo nome poderia gerar falsos
+positivos. O log deixa essa limitação explícita. Versões incompletas (por exemplo,
+apenas `2`) também não são consultadas; informe a versão completa (`2.32.5`).
+
 ## Alertas
 
 | Nível | Quando | Exemplo |
@@ -112,3 +125,22 @@ python3 -m unittest -v
 ```
 
 Os testes rodam offline e cobrem a lógica de comparação.
+
+## Histórico de alterações
+
+### 1.0.1
+
+- Adicionada consulta de vulnerabilidades conhecidas no OSV para versões completas
+  de pacotes PyPI e npm.
+- Adicionado o “Log de possíveis fragilidades (OSV)” ao final do relatório, com
+  identificador, severidade, resumo e link da vulnerabilidade.
+- Vulnerabilidades conhecidas agora definem o status e o código de saída como
+  **CRÍTICO**.
+- As fragilidades também são incluídas na saída JSON e nas anotações do GitHub
+  Actions.
+- Consultas sem correspondência segura no OSV, versões incompletas e falhas de
+  conexão são informadas explicitamente sem gerar falsos positivos.
+- Adicionada a opção `--version` e atualizado o identificador enviado nas consultas
+  HTTP para `verificador-versoes/1.0.1`.
+- Adicionados testes offline para severidade, preenchimento das fragilidades,
+  versões incompletas e versão do programa.

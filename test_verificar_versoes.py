@@ -1,9 +1,11 @@
 """Testes offline da lógica de comparação. Rodar: python3 -m unittest -v"""
 import datetime as dt
 import unittest
+from unittest.mock import patch
 
-from verificar_versoes import (AVISO, CATALOGO, CRITICO, OK, Ciclo, Item, avaliar, comparar,
-                               normalizar, pesquisar, versao)
+from verificar_versoes import (AVISO, CATALOGO, CRITICO, OK, VERSAO, Ciclo, Fragilidade, Item,
+                               Resultado, avaliar, comparar, consultar_fragilidades,
+                               normalizar, pesquisar, severidade_osv, versao)
 
 HOJE = dt.date(2026, 11, 4)
 NODE = [
@@ -23,6 +25,9 @@ def mensagens(res):
 
 
 class TestVersao(unittest.TestCase):
+    def test_versao_do_programa(self):
+        self.assertEqual(VERSAO, "1.0.1")
+
     def test_extrai_versao(self):
         self.assertEqual(versao("18.6"), (18, 6))
         self.assertEqual(versao("v24.22.1"), (24, 22, 1))
@@ -117,6 +122,40 @@ class TestPesquisa(unittest.TestCase):
     def test_catalogo_sem_repeticao(self):
         chaves = [(f, i) for _g, f, i, _p in CATALOGO]
         self.assertEqual(len(chaves), len(set(chaves)))
+
+
+class TestFragilidades(unittest.TestCase):
+    def test_fragilidade_torna_resultado_critico(self):
+        res = Resultado("Pacote", "PyPI", (1, 2, 3),
+                        fragilidades=[Fragilidade("CVE-2026-1234", "Falha conhecida")])
+        self.assertEqual(res.nivel, CRITICO)
+
+    def test_extrai_severidade_do_ecossistema(self):
+        vuln = {"affected": [{"ecosystem_specific": {"severity": "high"}}]}
+        self.assertEqual(severidade_osv(vuln), "HIGH")
+
+    @patch("verificar_versoes._post_json")
+    def test_consulta_osv_preenche_fragilidades(self, post_json):
+        post_json.return_value = {"vulns": [{
+            "id": "CVE-2026-1234", "summary": "Falha conhecida",
+            "database_specific": {"severity": "HIGH"},
+        }]}
+        res = Resultado("exemplo", "npm", (1, 2, 3))
+        consultar_fragilidades(
+            {"nome": "exemplo", "fonte": "npm", "id": "exemplo", "definida": "1.2.3"},
+            res,
+        )
+        self.assertEqual(res.fragilidades[0].ident, "CVE-2026-1234")
+        self.assertEqual(res.fragilidades[0].severidade, "HIGH")
+        self.assertEqual(res.nivel, CRITICO)
+
+    def test_nao_consulta_versao_incompleta(self):
+        res = Resultado("exemplo", "npm", (1,))
+        consultar_fragilidades(
+            {"nome": "exemplo", "fonte": "npm", "id": "exemplo", "definida": "1"},
+            res,
+        )
+        self.assertIn("versão completa", res.log_fragilidades)
 
 
 if __name__ == "__main__":

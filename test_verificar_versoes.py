@@ -5,9 +5,8 @@ from unittest.mock import patch
 
 from verificar_versoes import (AVISO, CATALOGO, CRITICO, OK, VERSAO, Ciclo, Fragilidade, Item,
                                Resultado, avaliar, comparar, consultar_fragilidades,
-                               descobrir_pacotes_instalados, normalizar,
+                               descobrir_pacotes_instalados, detectar_ferramenta, normalizar,
                                modo_interativo,
-                               pacotes_npm_instalados, pacotes_python_instalados,
                                pesquisar, severidade_osv, tela_inicio, versao)
 
 HOJE = dt.date(2026, 11, 4)
@@ -162,35 +161,25 @@ class TestFragilidades(unittest.TestCase):
 
 
 class TestPacotesInstalados(unittest.TestCase):
-    @patch("verificar_versoes.importlib.metadata.distributions")
-    def test_lista_pacotes_python_e_normaliza_nome(self, distributions):
-        dist = unittest.mock.Mock()
-        dist.metadata = {"Name": "Meu_Pacote.Teste"}
-        dist.version = "1.2.3"
-        distributions.return_value = [dist]
-        self.assertEqual(pacotes_python_instalados(), [{
-            "nome": "Meu_Pacote.Teste", "fonte": "pypi",
-            "id": "meu-pacote-teste", "definida": "1.2.3",
-        }])
-
     @patch("verificar_versoes.subprocess.run")
-    @patch("verificar_versoes.shutil.which", return_value="/usr/bin/npm")
-    def test_lista_pacotes_npm_globais(self, _which, run):
+    @patch("verificar_versoes.shutil.which", return_value="/usr/bin/psql")
+    def test_detecta_ferramenta_de_desenvolvimento(self, _which, run):
         run.return_value = unittest.mock.Mock(
-            stdout='{"dependencies":{"typescript":{"version":"5.9.3"}}}',
+            stdout="psql (PostgreSQL) 16.4",
             stderr="", returncode=0,
         )
-        pacotes, aviso = pacotes_npm_instalados()
+        pacote, aviso = detectar_ferramenta(
+            "PostgreSQL", "endoflife", "postgresql", ("psql", "--version"),
+        )
         self.assertIsNone(aviso)
-        self.assertEqual(pacotes[0]["id"], "typescript")
-        self.assertEqual(pacotes[0]["definida"], "5.9.3")
+        self.assertEqual(pacote["id"], "postgresql")
+        self.assertEqual(pacote["definida"], "16.4")
 
-    @patch("verificar_versoes.pacotes_npm_instalados", return_value=([], "npm ausente"))
-    @patch("verificar_versoes.pacotes_python_instalados", return_value=[{"id": "x"}])
-    def test_descoberta_preserva_aviso(self, _python, _npm):
+    @patch("verificar_versoes.detectar_ferramenta", return_value=(None, None))
+    def test_descoberta_inclui_python_e_ignora_bibliotecas(self, _detectar):
         pacotes, avisos = descobrir_pacotes_instalados()
-        self.assertEqual(pacotes, [{"id": "x"}])
-        self.assertEqual(avisos, ["npm ausente"])
+        self.assertEqual([p["id"] for p in pacotes], ["python"])
+        self.assertEqual(avisos, [])
 
     @patch("verificar_versoes.perguntar", return_value="3")
     def test_pacotes_instalados_sao_terceira_opcao(self, _perguntar):

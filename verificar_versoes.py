@@ -6,6 +6,8 @@ Uso:
                                você confirma o pacote, informa a versão, adiciona
                                outros ou segue para a verificação
   verificar-versoes --arquivo  verifica a lista do arquivo versoes.toml
+  verificar-versoes --instalados
+                               verifica pacotes Python e npm globais instalados
 
 Para cada pacote, compara:
   - a versão DEFINIDA (informada por você ou no versoes.toml);
@@ -29,9 +31,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.metadata
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 import unicodedata
@@ -41,7 +46,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSAO = "1.0.1"
+VERSAO = "1.1.0"
 USER_AGENT = f"verificador-versoes/{VERSAO}"
 TIMEOUT = 15  # segundos por consulta
 DIAS_AVISO_EOL = 180  # avisa quando o fim do suporte estiver a menos disso
@@ -152,6 +157,63 @@ def ciclos_npm(pacote: str) -> list[Ciclo]:
 
 
 BUSCADORES = {"endoflife": ciclos_endoflife, "pypi": ciclos_pypi, "npm": ciclos_npm}
+
+
+# --------------------------------------------------------------------------- #
+# Descoberta de pacotes instalados
+# --------------------------------------------------------------------------- #
+def pacotes_python_instalados() -> list[dict]:
+    """Lista as distribuições instaladas no ambiente do Python em execução."""
+    pacotes: dict[str, dict] = {}
+    for dist in importlib.metadata.distributions():
+        nome = (dist.metadata.get("Name") or "").strip()
+        if not nome or not dist.version:
+            continue
+        ident = re.sub(r"[-_.]+", "-", nome).lower()
+        pacotes[ident] = {
+            "nome": nome, "fonte": "pypi", "id": ident,
+            "definida": str(dist.version),
+        }
+    return sorted(pacotes.values(), key=lambda p: p["nome"].casefold())
+
+
+def pacotes_npm_instalados() -> tuple[list[dict], str | None]:
+    """Lista pacotes npm globais; a ausência do npm não impede a verificação."""
+    npm = shutil.which("npm")
+    if not npm:
+        return [], "npm não encontrado; pacotes npm globais não foram verificados"
+    try:
+        proc = subprocess.run(
+            [npm, "ls", "-g", "--depth=0", "--json"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=TIMEOUT, check=False,
+        )
+        dados = json.loads(proc.stdout or "{}")
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+        return [], f"não foi possível listar pacotes npm globais: {e}"
+
+    pacotes = []
+    for nome, info in (dados.get("dependencies") or {}).items():
+        instalada = info.get("version") if isinstance(info, dict) else None
+        if instalada:
+            pacotes.append({
+                "nome": nome, "fonte": "npm", "id": nome,
+                "definida": str(instalada),
+            })
+    aviso = None
+    if proc.returncode and not pacotes:
+        detalhe = (proc.stderr or "npm retornou erro").strip().splitlines()[-1]
+        aviso = f"não foi possível listar pacotes npm globais: {detalhe}"
+    return sorted(pacotes, key=lambda p: p["nome"].casefold()), aviso
+
+
+def descobrir_pacotes_instalados() -> tuple[list[dict], list[str]]:
+    """Descobre pacotes Python do ambiente atual e pacotes npm globais."""
+    pacotes = pacotes_python_instalados()
+    npm, aviso_npm = pacotes_npm_instalados()
+    pacotes.extend(npm)
+    avisos = [aviso_npm] if aviso_npm else []
+    return pacotes, avisos
 
 
 # --------------------------------------------------------------------------- #
@@ -297,8 +359,9 @@ def colorir(texto: str, nivel: int) -> str:
     return f"{COR[nivel]}{texto}{FIM_COR}" if usar_cor() else texto
 
 
-def imprimir_tabela(resultados: list[Resultado], data_base: str) -> None:
-    cab = ["Pacote", "Fonte", "Definida", "Mais recente", "Status"]
+def imprimir_tabela(resultados: list[Resultado], data_base: str,
+                    rotulo_versao: str = "Definida") -> None:
+    cab = ["Pacote", "Fonte", rotulo_versao, "Mais recente", "Status"]
     linhas = [[
         r.nome, r.fonte, fmt(r.definida),
         rotulo_recente(r),
@@ -845,10 +908,16 @@ def main(argv: list[str] | None = None) -> int:
                    help="usa a lista do arquivo versoes.toml em vez da seleção interativa")
     p.add_argument("-c", "--config", default=None,
                    help="usa outro arquivo de configuração (implica --arquivo)")
-    p.add_argument("--json", action="store_true", help="saída em JSON (implica --arquivo)")
+    p.add_argument("-i", "--instalados", action="store_true",
+                   help="verifica pacotes Python instalados e pacotes npm globais")
+    p.add_argument("--json", action="store_true",
+                   help="saída em JSON (usa --arquivo, salvo com --instalados)")
     args = p.parse_args(argv)
 
-    interativo = not (args.arquivo or args.config or args.json) and sys.stdin.isatty()
+    if args.instalados and (args.arquivo or args.config):
+        p.error("--instalados não pode ser combinado com --arquivo ou --config")
+
+    interativo = not (args.arquivo or args.config or args.json or args.instalados) and sys.stdin.isatty()
     if interativo:
         try:
             return codigo_saida(modo_interativo())
@@ -856,9 +925,13 @@ def main(argv: list[str] | None = None) -> int:
             print("\nSaindo.")
             return 0
 
-    config = args.config or str(Path(__file__).resolve().with_name("versoes.toml"))
-    with open(config, "rb") as f:
-        pacotes = tomllib.load(f).get("pacote", [])
+    avisos_descoberta: list[str] = []
+    if args.instalados:
+        pacotes, avisos_descoberta = descobrir_pacotes_instalados()
+    else:
+        config = args.config or str(Path(__file__).resolve().with_name("versoes.toml"))
+        with open(config, "rb") as f:
+            pacotes = tomllib.load(f).get("pacote", [])
 
     agora = dt.datetime.now()
     data_base = agora.strftime("%d/%m/%Y %H:%M")
@@ -867,6 +940,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps({
             "data_base": data_base,
+            "modo": "instalados" if args.instalados else "arquivo",
+            "avisos_descoberta": avisos_descoberta,
             "pacotes": [{
                 "nome": r.nome, "fonte": r.fonte, "definida": fmt(r.definida),
                 "mais_recente": fmt(r.mais_recente) if r.mais_recente else None,
@@ -881,7 +956,9 @@ def main(argv: list[str] | None = None) -> int:
             } for r in resultados],
         }, ensure_ascii=False, indent=2))
     else:
-        imprimir_tabela(resultados, data_base)
+        imprimir_tabela(resultados, data_base, "Instalada" if args.instalados else "Definida")
+        for aviso in avisos_descoberta:
+            print(f"\n[AVISO] {aviso}")
     anotar_github(resultados, data_base)
 
     return codigo_saida(max((r.nivel for r in resultados), default=OK))

@@ -1,6 +1,6 @@
 # Verificador de versões
 
-**Versão atual: 1.0.1**
+**Versão atual: 1.1.0**
 
 Script básico que compara, para cada pacote (PostgreSQL, Python, Node.js etc.):
 
@@ -72,6 +72,22 @@ verificar-versoes --json           # o mesmo, em JSON
 verificar-versoes -c outro.toml    # outro arquivo
 ```
 
+### Verificar os pacotes instalados
+
+Para descobrir automaticamente os pacotes do ambiente e comparar cada versão
+instalada com a publicação mais recente:
+
+```bash
+verificar-versoes --instalados
+verificar-versoes --instalados --json
+```
+
+Esse modo examina as distribuições instaladas no **Python que executa o comando**
+(incluindo o ambiente virtual ativo) e os pacotes **npm globais**. Se o npm não
+estiver instalado, os pacotes Python ainda serão verificados e o relatório mostrará
+um aviso. Pacotes de sistema operacional (`apt`, `dnf`, `brew` etc.) não são
+incluídos, pois cada gerenciador exige uma fonte e regras de versão próprias.
+
 O relatório informa a **data-base** (data e hora da consulta) e as **fontes** usadas.
 
 Ao final, o **log de possíveis fragilidades** consulta o banco público
@@ -127,6 +143,13 @@ python3 -m unittest -v
 Os testes rodam offline e cobrem a lógica de comparação.
 
 ## Histórico de alterações
+
+### 1.1.0
+
+- Adicionado `--instalados` para descobrir e verificar todos os pacotes Python do
+  ambiente atual e os pacotes npm globais.
+- O modo pode ser combinado com `--json` e informa falhas de descoberta sem
+  interromper os demais ecossistemas.
 
 ### 1.0.1
 

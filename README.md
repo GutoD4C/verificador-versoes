@@ -82,6 +82,14 @@ verificar-versoes --instalados
 verificar-versoes --instalados --json
 ```
 
+No menu interativo, a mesma função aparece como a terceira opção:
+
+```text
+1) Consultar a biblioteca (pacotes mais usados)
+2) Pesquisar diretamente
+3) Verificar todos os pacotes instalados
+```
+
 Esse modo examina as distribuições instaladas no **Python que executa o comando**
 (incluindo o ambiente virtual ativo) e os pacotes **npm globais**. Se o npm não
 estiver instalado, os pacotes Python ainda serão verificados e o relatório mostrará

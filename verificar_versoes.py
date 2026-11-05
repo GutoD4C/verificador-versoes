@@ -749,10 +749,11 @@ def tela_inicio(pacotes: list[dict]) -> str:
     print("Como deseja escolher o pacote?")
     print("  1) Consultar a biblioteca (pacotes mais usados)")
     print("  2) Pesquisar diretamente")
-    validas = ["1", "2", "q"]
+    print("  3) Verificar todos os pacotes instalados")
+    validas = ["1", "2", "3", "q"]
     if pacotes:
-        print(f"  3) Seguir para a verificação ({len(pacotes)} na lista)")
-        validas.insert(2, "3")
+        print(f"  4) Seguir para a verificação ({len(pacotes)} na lista)")
+        validas.insert(3, "4")
     print("  q) Sair")
     while True:
         op = perguntar("> ").strip().lower()
@@ -816,38 +817,63 @@ def tela_lista(pacotes: list[dict]) -> str:
         print(colorir("  Opção inválida. Digite 1, 2, 3 ou q.", CRITICO))
 
 
-def executar_verificacao(pacotes: list[dict]) -> int:
+def executar_verificacao(pacotes: list[dict], instalados: bool = False,
+                         avisos: list[str] | None = None) -> int:
     print("\nConsultando versões mais recentes...\n")
     agora = dt.datetime.now()
     resultados = verificar(pacotes, agora.date())
-    imprimir_tabela(resultados, agora.strftime("%d/%m/%Y %H:%M"))
+    imprimir_tabela(resultados, agora.strftime("%d/%m/%Y %H:%M"),
+                    "Instalada" if instalados else "Definida")
+    for aviso in avisos or []:
+        print(f"\n[AVISO] {aviso}")
     return max((r.nivel for r in resultados), default=OK)
 
 
 def modo_interativo() -> int:
-    print("Carregando dados online (endoflife.date, PyPI, npm)...")
-    itens_biblioteca, itens_pesquisa = carregar_dados_online()
-    if not itens_pesquisa:
-        print(colorir("Sem conexão com as fontes online. Verifique a internet e tente de novo.", CRITICO))
-        return AVISO
     pior_geral = OK
     pacotes: list[dict] = []
+    itens_biblioteca: list[Item] | None = None
+    itens_pesquisa: list[Item] | None = None
 
     while True:
-        # 1) Biblioteca ou pesquisa
+        # 1) Biblioteca, pesquisa, pacotes instalados ou lista montada
         op = tela_inicio(pacotes)
         if op == "q":
             return pior_geral
         if op == "3":
+            print("\nDescobrindo pacotes Python e npm instalados...")
+            instalados, avisos = descobrir_pacotes_instalados()
+            if not instalados:
+                print(colorir("Nenhum pacote compatível foi encontrado.", AVISO))
+                for aviso in avisos:
+                    print(colorir(f"  {aviso}", AVISO))
+            else:
+                print(f"Encontrados {len(instalados)} pacote(s).")
+                pior_geral = max(
+                    pior_geral,
+                    executar_verificacao(instalados, instalados=True, avisos=avisos),
+                )
+            if not confirmar("\nFazer outra verificação?", padrao=False):
+                return pior_geral
+            continue
+        if op == "4":
             pior_geral = max(pior_geral, executar_verificacao(pacotes))
             pacotes = []
             if not confirmar("\nFazer outra verificação?", padrao=False):
                 return pior_geral
             continue
+        if itens_pesquisa is None:
+            print("Carregando dados online (endoflife.date, PyPI, npm)...")
+            itens_biblioteca, itens_pesquisa = carregar_dados_online()
+            if not itens_pesquisa:
+                print(colorir("Sem conexão com as fontes online. Verifique a internet e tente de novo.",
+                              CRITICO))
+                itens_biblioteca = itens_pesquisa = None
+                continue
         if op == "1":
-            item = tela_biblioteca(itens_biblioteca)
+            item = tela_biblioteca(itens_biblioteca or [])
         else:
-            item = tela_pesquisa(itens_pesquisa)
+            item = tela_pesquisa(itens_pesquisa or [])
         if not item:
             continue
 

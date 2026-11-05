@@ -6,8 +6,9 @@ from unittest.mock import patch
 from verificar_versoes import (AVISO, CATALOGO, CRITICO, OK, VERSAO, Ciclo, Fragilidade, Item,
                                Resultado, avaliar, comparar, consultar_fragilidades,
                                descobrir_pacotes_instalados, normalizar,
+                               modo_interativo,
                                pacotes_npm_instalados, pacotes_python_instalados,
-                               pesquisar, severidade_osv, versao)
+                               pesquisar, severidade_osv, tela_inicio, versao)
 
 HOJE = dt.date(2026, 11, 4)
 NODE = [
@@ -190,6 +191,22 @@ class TestPacotesInstalados(unittest.TestCase):
         pacotes, avisos = descobrir_pacotes_instalados()
         self.assertEqual(pacotes, [{"id": "x"}])
         self.assertEqual(avisos, ["npm ausente"])
+
+    @patch("verificar_versoes.perguntar", return_value="3")
+    def test_pacotes_instalados_sao_terceira_opcao(self, _perguntar):
+        self.assertEqual(tela_inicio([]), "3")
+
+    @patch("verificar_versoes.confirmar", return_value=False)
+    @patch("verificar_versoes.executar_verificacao", return_value=AVISO)
+    @patch("verificar_versoes.descobrir_pacotes_instalados")
+    @patch("verificar_versoes.tela_inicio", return_value="3")
+    def test_modo_interativo_verifica_instalados(self, _tela, descobrir, executar, _confirmar):
+        instalados = [{
+            "nome": "exemplo", "fonte": "pypi", "id": "exemplo", "definida": "1.0.0",
+        }]
+        descobrir.return_value = (instalados, ["aviso"])
+        self.assertEqual(modo_interativo(), AVISO)
+        executar.assert_called_once_with(instalados, instalados=True, avisos=["aviso"])
 
 
 if __name__ == "__main__":

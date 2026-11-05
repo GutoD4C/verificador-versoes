@@ -5,7 +5,9 @@ from unittest.mock import patch
 
 from verificar_versoes import (AVISO, CATALOGO, CRITICO, OK, VERSAO, Ciclo, Fragilidade, Item,
                                Resultado, avaliar, comparar, consultar_fragilidades,
-                               normalizar, pesquisar, severidade_osv, versao)
+                               descobrir_pacotes_instalados, normalizar,
+                               pacotes_npm_instalados, pacotes_python_instalados,
+                               pesquisar, severidade_osv, versao)
 
 HOJE = dt.date(2026, 11, 4)
 NODE = [
@@ -26,7 +28,7 @@ def mensagens(res):
 
 class TestVersao(unittest.TestCase):
     def test_versao_do_programa(self):
-        self.assertEqual(VERSAO, "1.0.1")
+        self.assertEqual(VERSAO, "1.1.0")
 
     def test_extrai_versao(self):
         self.assertEqual(versao("18.6"), (18, 6))
@@ -156,6 +158,38 @@ class TestFragilidades(unittest.TestCase):
             res,
         )
         self.assertIn("versão completa", res.log_fragilidades)
+
+
+class TestPacotesInstalados(unittest.TestCase):
+    @patch("verificar_versoes.importlib.metadata.distributions")
+    def test_lista_pacotes_python_e_normaliza_nome(self, distributions):
+        dist = unittest.mock.Mock()
+        dist.metadata = {"Name": "Meu_Pacote.Teste"}
+        dist.version = "1.2.3"
+        distributions.return_value = [dist]
+        self.assertEqual(pacotes_python_instalados(), [{
+            "nome": "Meu_Pacote.Teste", "fonte": "pypi",
+            "id": "meu-pacote-teste", "definida": "1.2.3",
+        }])
+
+    @patch("verificar_versoes.subprocess.run")
+    @patch("verificar_versoes.shutil.which", return_value="/usr/bin/npm")
+    def test_lista_pacotes_npm_globais(self, _which, run):
+        run.return_value = unittest.mock.Mock(
+            stdout='{"dependencies":{"typescript":{"version":"5.9.3"}}}',
+            stderr="", returncode=0,
+        )
+        pacotes, aviso = pacotes_npm_instalados()
+        self.assertIsNone(aviso)
+        self.assertEqual(pacotes[0]["id"], "typescript")
+        self.assertEqual(pacotes[0]["definida"], "5.9.3")
+
+    @patch("verificar_versoes.pacotes_npm_instalados", return_value=([], "npm ausente"))
+    @patch("verificar_versoes.pacotes_python_instalados", return_value=[{"id": "x"}])
+    def test_descoberta_preserva_aviso(self, _python, _npm):
+        pacotes, avisos = descobrir_pacotes_instalados()
+        self.assertEqual(pacotes, [{"id": "x"}])
+        self.assertEqual(avisos, ["npm ausente"])
 
 
 if __name__ == "__main__":

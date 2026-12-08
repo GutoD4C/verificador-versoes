@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="VERSION"><strong>Versão 1.3.0</strong></a> ·
+  <a href="VERSION"><strong>Versão 1.3.1</strong></a> ·
   <a href="LICENSE"><strong>Licença MIT</strong></a> ·
   <a href="SECURITY.md"><strong>Política de Segurança</strong></a> ·
   <a href="docs/README.md"><strong>Documentação</strong></a> ·
@@ -108,16 +108,17 @@ A política de segurança completa está documentada em [SECURITY.md](SECURITY.m
 
 | Caminho | Conteúdo |
 | --- | --- |
-| [`VERSION`](VERSION) / [`CHANGELOG.md`](CHANGELOG.md) | Versionamento SemVer (`1.3.0`) e histórico de lançamentos |
+| [`VERSION`](VERSION) / [`CHANGELOG.md`](CHANGELOG.md) | Versionamento SemVer (`1.3.1`) e histórico de lançamentos |
 | [`LICENSE`](LICENSE) / [`SECURITY.md`](SECURITY.md) | Licença MIT (Gustavo Ribeiro) e política de segurança |
 | [`verificar_versoes.py`](verificar_versoes.py) | Motor principal, consultas online (endoflife/PyPI/npm/OSV/NVD), CLI interativa e modo automatizado |
 | [`verificador_gui.py`](verificador_gui.py) | Interface Desktop nativa Tkinter/ttk (sem navegador) + helpers testáveis offline |
 | [`test_verificar_versoes.py`](test_verificar_versoes.py) | Suíte de testes unitários offline (motor + helpers GUI + sincronização de versão) |
 | [`versoes.toml`](versoes.toml) | Manifesto de exemplo para verificação em lote (`--arquivo` ou botão Abrir na GUI) |
 | [`build_exe.ps1`](build_exe.ps1) / [`verificador_versoes.spec`](verificador_versoes.spec) | Script PowerShell e especificação PyInstaller para gerar `VerificadorDeVersoes.exe` |
+| [`build_deb.sh`](build_deb.sh) | Script Linux (`dpkg-deb`) para empacotar `verificador-versoes_<versao>_all.deb` (GUI + CLI + `.desktop`) |
 | [`instalar.sh`](instalar.sh) / [`instalar.ps1`](instalar.ps1) / [`verificar-versoes.cmd`](verificar-versoes.cmd) | Instaladores do comando `verificar-versoes` no Linux/macOS e Windows |
-| [`.github/workflows/build-exe.yml`](.github/workflows/build-exe.yml) | Pipeline CI/CD Windows que testa, compila os `.exe` e publica nas Releases |
-| [`assets/banner.svg`](assets/banner.svg) | Banner visual do repositório |
+| [`.github/workflows/build-exe.yml`](.github/workflows/build-exe.yml) | Pipeline CI/CD Windows + Linux que testa, compila `.exe` e `.deb` e publica nas Releases |
+| [`assets/banner.svg`](assets/banner.svg) / [`assets/icon.svg`](assets/icon.svg) | Banner visual e ícone do aplicativo |
 | [`docs/README.md`](docs/README.md) | Índice de documentação operacional |
 
 ---
@@ -145,21 +146,22 @@ python3 -m unittest -v
   powershell -ExecutionPolicy Bypass -File .\instalar.ps1
   ```
 
-### 3. Compilar o aplicativo `.exe` no Windows (sem navegador)
+### 3. Compilar e instalar pacotes (`.exe` no Windows e `.deb` no Linux)
 
-No Windows com Python 3.11+:
+- **Windows (`.exe` nativo sem navegador):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\build_exe.ps1 -IncluirCLI
+  ```
+  Gera `dist\VerificadorDeVersoes.exe` (desktop nativo sem console e sem navegador) e `dist\verificar-versoes-cli.exe` (CLI).
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build_exe.ps1
-```
+- **Linux Debian/Ubuntu (`.deb` com GUI + CLI + atalho no menu):**
+  ```bash
+  ./build_deb.sh
+  sudo apt install ./dist/verificador-versoes_1.3.1_all.deb
+  ```
+  Instala automaticamente `python3-tk`, os comandos `verificar-versoes` (CLI) e `verificador-versoes-gui` (Desktop) e o atalho **Verificador de Versões** no menu de aplicativos.
 
-Isso gera `dist\VerificadorDeVersoes.exe` (executável único, janela nativa sem console e sem navegador). Para gerar também o executável de linha de comando (`dist\verificar-versoes-cli.exe`), use:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build_exe.ps1 -IncluirCLI
-```
-
-Ao publicar uma tag `v*` no GitHub, o workflow [`.github/workflows/build-exe.yml`](.github/workflows/build-exe.yml) compila automaticamente os executáveis em `windows-latest` e os anexa à Release.
+Ao publicar uma tag `v*` no GitHub, o workflow [`.github/workflows/build-exe.yml`](.github/workflows/build-exe.yml) compila automaticamente `VerificadorDeVersoes.exe`, `verificar-versoes-cli.exe` e `verificador-versoes_<versao>_all.deb` e anexa todos à Release.
 
 ---
 

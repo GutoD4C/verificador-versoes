@@ -17,12 +17,34 @@ $ErrorActionPreference = "Stop"
 $pasta = $PSScriptRoot
 Push-Location $pasta
 
+function Invoke-Python {
+    param(
+        [string]$Binario,
+        [bool]$UsarLauncherPy,
+        [string[]]$Argumentos
+    )
+    if ($UsarLauncherPy) {
+        & $Binario -3 @Argumentos
+    } else {
+        & $Binario @Argumentos
+    }
+    return $LASTEXITCODE
+}
+
 try {
-    # 1) Detectar Python 3.11+
+    # 1) Detectar Python 3.11+ (prefere 'python' do PATH/venv antes do launcher 'py')
     $python = $null
-    foreach ($candidato in @("py", "python")) {
-        if (Get-Command $candidato -ErrorAction SilentlyContinue) {
-            $python = $candidato
+    $usarLauncherPy = $false
+    foreach ($candidato in @("python", "python3", "py")) {
+        $cmd = Get-Command $candidato -ErrorAction SilentlyContinue
+        if (-not $cmd) { continue }
+        $isPy = ($candidato -eq "py")
+        $codigo = Invoke-Python -Binario $cmd.Source -UsarLauncherPy $isPy -Argumentos @(
+            "-c", "import sys; sys.exit(sys.version_info < (3, 11))"
+        )
+        if ($codigo -eq 0) {
+            $python = $cmd.Source
+            $usarLauncherPy = $isPy
             break
         }
     }
@@ -30,50 +52,54 @@ try {
         throw "Python 3.11+ não encontrado no PATH. Instale em https://www.python.org/downloads/."
     }
 
-    $pyArgs = if ($python -eq "py") { @("-3") } else { @() }
-    & $python @pyArgs -c "import sys; sys.exit(sys.version_info < (3, 11))"
-    if ($LASTEXITCODE -ne 0) {
-        throw "É necessário Python 3.11 ou superior."
-    }
+    Write-Host "Usando Python: $python" -ForegroundColor Cyan
+    $null = Invoke-Python -Binario $python -UsarLauncherPy $usarLauncherPy -Argumentos @("--version")
 
     # 2) Validar testes offline antes de compilar
     Write-Host "Executando testes unitários offline..." -ForegroundColor Cyan
-    & $python @pyArgs -m unittest -v
-    if ($LASTEXITCODE -ne 0) {
-        throw "Os testes unitários falharam. Build cancelado."
+    $codigo = Invoke-Python -Binario $python -UsarLauncherPy $usarLauncherPy -Argumentos @("-m", "unittest", "-v")
+    if ($codigo -ne 0) {
+        throw "Os testes unitários falharam (código $codigo). Build cancelado."
     }
 
-    # 3) Garantir PyInstaller
-    & $python @pyArgs -m PyInstaller --version 2>$null
-    if ($LASTEXITCODE -ne 0) {
+    # 3) Garantir PyInstaller instalado neste Python
+    $codigo = Invoke-Python -Binario $python -UsarLauncherPy $usarLauncherPy -Argumentos @("-m", "PyInstaller", "--version")
+    if ($codigo -ne 0) {
         Write-Host "Instalando PyInstaller..." -ForegroundColor Yellow
-        & $python @pyArgs -m pip install --upgrade pyinstaller
-        if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao instalar PyInstaller."
+        $codigo = Invoke-Python -Binario $python -UsarLauncherPy $usarLauncherPy -Argumentos @(
+            "-m", "pip", "install", "--upgrade", "pyinstaller"
+        )
+        if ($codigo -ne 0) {
+            throw "Falha ao instalar PyInstaller (código $codigo)."
         }
     }
 
     # 4) Compilar GUI (.exe sem console e sem navegador)
     Write-Host "Compilando VerificadorDeVersoes.exe (desktop nativo)..." -ForegroundColor Cyan
-    & $python @pyArgs -m PyInstaller --clean --noconfirm .\verificador_versoes.spec
-    if ($LASTEXITCODE -ne 0) {
-        throw "Falha ao compilar VerificadorDeVersoes.exe."
+    $codigo = Invoke-Python -Binario $python -UsarLauncherPy $usarLauncherPy -Argumentos @(
+        "-m", "PyInstaller", "--clean", "--noconfirm", ".\verificador_versoes.spec"
+    )
+    $exeGui = Join-Path $pasta "dist\VerificadorDeVersoes.exe"
+    if ($codigo -ne 0 -or -not (Test-Path $exeGui)) {
+        throw "Falha ao compilar VerificadorDeVersoes.exe (código $codigo)."
     }
-
-    Write-Host "Gerado: $pasta\dist\VerificadorDeVersoes.exe" -ForegroundColor Green
+    Write-Host "Gerado: $exeGui" -ForegroundColor Green
 
     # 5) Opcionalmente compilar executável CLI
     if ($IncluirCLI) {
         Write-Host "Compilando verificar-versoes-cli.exe..." -ForegroundColor Cyan
-        & $python @pyArgs -m PyInstaller --clean --noconfirm --onefile --console `
-            --name verificar-versoes-cli `
-            --add-data "versoes.toml;." `
-            --add-data "VERSION;." `
-            .\verificar_versoes.py
-        if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao compilar verificar-versoes-cli.exe."
+        $codigo = Invoke-Python -Binario $python -UsarLauncherPy $usarLauncherPy -Argumentos @(
+            "-m", "PyInstaller", "--clean", "--noconfirm", "--onefile", "--console",
+            "--name", "verificar-versoes-cli",
+            "--add-data", "versoes.toml;.",
+            "--add-data", "VERSION;.",
+            ".\verificar_versoes.py"
+        )
+        $exeCli = Join-Path $pasta "dist\verificar-versoes-cli.exe"
+        if ($codigo -ne 0 -or -not (Test-Path $exeCli)) {
+            throw "Falha ao compilar verificar-versoes-cli.exe (código $codigo)."
         }
-        Write-Host "Gerado: $pasta\dist\verificar-versoes-cli.exe" -ForegroundColor Green
+        Write-Host "Gerado: $exeCli" -ForegroundColor Green
     }
 }
 finally {

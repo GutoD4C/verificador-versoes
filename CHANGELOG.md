@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes do **Verificador de Versões** são registradas neste arquivo seguindo [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [1.3.1] — 2026-12-08
+
+### Adicionado
+- **Empacotamento Linux `.deb` (`build_deb.sh` + `assets/icon.svg`):** gera `verificador-versoes_<versao>_all.deb` com dependência declarada de `python3 (>= 3.11)` e `python3-tk`, comandos `verificar-versoes` (CLI) e `verificador-versoes-gui` (Desktop), ícone SVG e entrada `.desktop` no menu de aplicativos.
+- **Job Linux `.deb` no GitHub Actions (`.github/workflows/build-exe.yml`):** compila e anexa `verificador-versoes_<versao>_all.deb` às releases automaticamente ao lado de `VerificadorDeVersoes.exe` e `verificar-versoes-cli.exe`.
+
+### Corrigido
+- **Detecção de Python no `build_exe.ps1`:** prioriza `python` do PATH (ambiente `setup-python` no Windows/CI) antes do launcher `py` e valida explicitamente a criação de `dist\VerificadorDeVersoes.exe` e `dist\verificar-versoes-cli.exe`.
+
 ## [1.3.0] — 2026-12-08
 
 ### Adicionado

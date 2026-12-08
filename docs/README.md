@@ -33,11 +33,17 @@ verificar-versoes --json           # saída estruturada em JSON
 verificar-versoes --version        # exibe a versão atual
 ```
 
-## Compilação do executável Windows (`.exe`)
+## Compilação dos pacotes (`.exe` Windows e `.deb` Linux)
 
 No Windows (PowerShell):
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build_exe.ps1
+powershell -ExecutionPolicy Bypass -File .\build_exe.ps1 -IncluirCLI
 ```
+Gera `dist\VerificadorDeVersoes.exe` (janela nativa sem console e sem navegador) e `dist\verificar-versoes-cli.exe`.
 
-O script gera `dist\VerificadorDeVersoes.exe` (janela nativa sem console e sem navegador) e, opcionalmente com `-IncluirCLI`, também `dist\verificar-versoes-cli.exe`.
+No Linux (Debian/Ubuntu):
+```bash
+./build_deb.sh
+sudo apt install ./dist/verificador-versoes_1.3.1_all.deb
+```
+Gera `dist/verificador-versoes_1.3.1_all.deb` com CLI (`verificar-versoes`), GUI (`verificador-versoes-gui`), ícone e atalho `.desktop`.

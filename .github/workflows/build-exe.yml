@@ -1,4 +1,4 @@
-name: Build Windows Executables (.exe)
+name: Build Release Packages (.exe + .deb)
 
 on:
   push:
@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   build-windows:
+    name: Windows (.exe)
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -21,18 +22,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Executar testes offline
-        run: python -m unittest -v
-
       - name: Compilar VerificadorDeVersoes.exe e verificar-versoes-cli.exe
         shell: pwsh
         run: .\build_exe.ps1 -IncluirCLI
 
-      - name: Validar CLI empacotada (--version)
+      - name: Validar executáveis gerados
         shell: pwsh
-        run: .\dist\verificar-versoes-cli.exe --version
+        run: |
+          Get-Item .\dist\VerificadorDeVersoes.exe, .\dist\verificar-versoes-cli.exe
+          .\dist\verificar-versoes-cli.exe --version
 
-      - name: Publicar artefatos do workflow
+      - name: Publicar artefatos Windows
         uses: actions/upload-artifact@v4
         with:
           name: verificador-versoes-windows-exe
@@ -40,7 +40,7 @@ jobs:
             dist/VerificadorDeVersoes.exe
             dist/verificar-versoes-cli.exe
 
-      - name: Anexar executáveis à Release do GitHub
+      - name: Anexar .exe à Release do GitHub
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,3 +48,41 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           gh release upload $tag dist/VerificadorDeVersoes.exe dist/verificar-versoes-cli.exe --clobber
+
+  build-linux-deb:
+    name: Linux (.deb)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compilar pacote .deb
+        run: |
+          chmod +x ./build_deb.sh
+          ./build_deb.sh
+
+      - name: Validar pacote .deb gerado
+        run: |
+          DEB=$(ls dist/verificador-versoes_*_all.deb)
+          dpkg-deb --info "$DEB"
+          dpkg-deb --contents "$DEB"
+
+      - name: Publicar artefato Linux (.deb)
+        uses: actions/upload-artifact@v4
+        with:
+          name: verificador-versoes-linux-deb
+          path: dist/verificador-versoes_*_all.deb
+
+      - name: Anexar .deb à Release do GitHub
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          DEB=$(ls dist/verificador-versoes_*_all.deb)
+          gh release upload "$TAG" "$DEB" --clobber

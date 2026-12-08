@@ -1,0 +1,50 @@
+name: Build Windows Executables (.exe)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Executar testes offline
+        run: python -m unittest -v
+
+      - name: Compilar VerificadorDeVersoes.exe e verificar-versoes-cli.exe
+        shell: pwsh
+        run: .\build_exe.ps1 -IncluirCLI
+
+      - name: Validar CLI empacotada (--version)
+        shell: pwsh
+        run: .\dist\verificar-versoes-cli.exe --version
+
+      - name: Publicar artefatos do workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: verificador-versoes-windows-exe
+          path: |
+            dist/VerificadorDeVersoes.exe
+            dist/verificar-versoes-cli.exe
+
+      - name: Anexar executáveis à Release do GitHub
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release upload $tag dist/VerificadorDeVersoes.exe dist/verificar-versoes-cli.exe --clobber

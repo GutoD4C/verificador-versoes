@@ -46,10 +46,19 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSAO = "1.2.1"
+VERSAO = "1.3.0"
 USER_AGENT = f"verificador-versoes/{VERSAO}"
 TIMEOUT = 15  # segundos por consulta
 DIAS_AVISO_EOL = 180  # avisa quando o fim do suporte estiver a menos disso
+
+
+def caminho_recurso(nome: str) -> Path:
+    """Resolve arquivos do projeto tanto em execução direta quanto empacotados em .exe."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    candidato = base / nome
+    if candidato.exists():
+        return candidato
+    return Path(__file__).resolve().with_name(nome)
 
 # Níveis de alerta (quanto maior, mais grave)
 OK, INFO, AVISO, CRITICO = 0, 1, 2, 3
@@ -1087,12 +1096,37 @@ def codigo_saida(pior: int) -> int:
     return 2 if pior == CRITICO else 1 if pior == AVISO else 0
 
 
+def serializar_resultados(resultados: list[Resultado], data_base: str,
+                          modo: str, avisos_descoberta: list[str] | None = None) -> dict:
+    """Monta a estrutura padronizada para exportação JSON (CLI e GUI)."""
+    return {
+        "versao_ferramenta": VERSAO,
+        "data_base": data_base,
+        "modo": modo,
+        "avisos_descoberta": list(avisos_descoberta or []),
+        "pacotes": [{
+            "nome": r.nome, "fonte": r.fonte, "definida": fmt(r.definida),
+            "mais_recente": fmt(r.mais_recente) if r.mais_recente else None,
+            "lts": r.lts,
+            "status": ROTULO[r.nivel],
+            "alertas": [{"nivel": ROTULO[n], "mensagem": m} for n, m in r.alertas],
+            "fragilidades": [{
+                "id": v.ident, "resumo": v.resumo, "severidade": v.severidade,
+                "cvss": v.cvss, "cwes": v.cwes, "fonte": v.fonte, "url": v.url,
+            } for v in r.fragilidades],
+            "log_fragilidades": r.log_fragilidades,
+        } for r in resultados],
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     saida_utf8()
     p = argparse.ArgumentParser(
         description="Compara a versão informada com a mais recente (LTS quando houver). "
                     "Sem opções, abre a lista interativa de pacotes.")
     p.add_argument("--version", action="version", version=f"%(prog)s {VERSAO}")
+    p.add_argument("--gui", action="store_true",
+                   help="abre a interface desktop nativa (sem navegador)")
     p.add_argument("-a", "--arquivo", action="store_true",
                    help="usa a lista do arquivo versoes.toml em vez da seleção interativa")
     p.add_argument("-c", "--config", default=None,
@@ -1102,6 +1136,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true",
                    help="saída em JSON (usa --arquivo, salvo com --instalados)")
     args = p.parse_args(argv)
+
+    if args.gui:
+        from verificador_gui import iniciar_gui
+        return iniciar_gui()
 
     if args.instalados and (args.arquivo or args.config):
         p.error("--instalados não pode ser combinado com --arquivo ou --config")
@@ -1118,7 +1156,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.instalados:
         pacotes, avisos_descoberta = descobrir_pacotes_instalados()
     else:
-        config = args.config or str(Path(__file__).resolve().with_name("versoes.toml"))
+        config = args.config or str(caminho_recurso("versoes.toml"))
         with open(config, "rb") as f:
             pacotes = tomllib.load(f).get("pacote", [])
 
@@ -1127,23 +1165,14 @@ def main(argv: list[str] | None = None) -> int:
     resultados = verificar(pacotes, agora.date())
 
     if args.json:
-        print(json.dumps({
-            "data_base": data_base,
-            "modo": "instalados" if args.instalados else "arquivo",
-            "avisos_descoberta": avisos_descoberta,
-            "pacotes": [{
-                "nome": r.nome, "fonte": r.fonte, "definida": fmt(r.definida),
-                "mais_recente": fmt(r.mais_recente) if r.mais_recente else None,
-                "lts": r.lts,
-                "status": ROTULO[r.nivel],
-                "alertas": [{"nivel": ROTULO[n], "mensagem": m} for n, m in r.alertas],
-                "fragilidades": [{
-                    "id": v.ident, "resumo": v.resumo, "severidade": v.severidade,
-                    "cvss": v.cvss, "cwes": v.cwes, "fonte": v.fonte, "url": v.url,
-                } for v in r.fragilidades],
-                "log_fragilidades": r.log_fragilidades,
-            } for r in resultados],
-        }, ensure_ascii=False, indent=2))
+        print(json.dumps(
+            serializar_resultados(
+                resultados, data_base,
+                "instalados" if args.instalados else "arquivo",
+                avisos_descoberta,
+            ),
+            ensure_ascii=False, indent=2,
+        ))
     else:
         imprimir_tabela(resultados, data_base, "Instalada" if args.instalados else "Definida")
         for aviso in avisos_descoberta:

@@ -1,201 +1,178 @@
-# Verificador de versões
+<p align="center">
+  <img src="assets/banner.svg" alt="Verificador de Versões — Desktop (.exe) e CLI" width="760" />
+</p>
 
-**Versão atual: 1.2.1**
+<h1 align="center">🔍 Verificador de Versões</h1>
 
-Script básico que compara, para cada pacote (PostgreSQL, Python, Node.js etc.):
+<p align="center">
+  <strong>Aplicativo desktop nativo (<code>.exe</code>, sem navegador) e CLI em Python para auditar versões definidas, instaladas e mais recentes (LTS/EOL) com análise de vulnerabilidades OSV + NVD.</strong>
+</p>
 
-| Versão | De onde vem |
-|---|---|
-| **Definida** | o que o projeto adota, no arquivo `versoes.toml` |
-| **Mais recente** | consultada na hora no [endoflife.date](https://endoflife.date), [PyPI](https://pypi.org) ou [npm](https://www.npmjs.com) |
+<p align="center">
+  <a href="VERSION"><strong>Versão 1.3.0</strong></a> ·
+  <a href="LICENSE"><strong>Licença MIT</strong></a> ·
+  <a href="SECURITY.md"><strong>Política de Segurança</strong></a> ·
+  <a href="docs/README.md"><strong>Documentação</strong></a> ·
+  <a href="CHANGELOG.md"><strong>Changelog</strong></a>
+</p>
 
-A coluna **Mais recente** mostra a **LTS** mais recente quando o produto tem LTS (ex.: Node.js, Django). Quando não tem (ex.: Python, PostgreSQL), mostra a versão estável mais recente, marcada como **"sem LTS"**.
+---
 
-Precisa só do **Python 3.11 ou superior**, sem dependências externas.
+## Visão geral
 
-## Instalação (uma vez)
+O **Verificador de Versões** compara, em tempo real e sem dados fixos no código, as versões adotadas em um projeto (`versoes.toml`), informadas manualmente ou instaladas na máquina contra as publicações oficiais mais recentes ([endoflife.date](https://endoflife.date), [PyPI](https://pypi.org) e [npm](https://www.npmjs.com)), priorizando versões **LTS** quando o produto possui suporte de longo prazo.
 
-### Linux e macOS
+O projeto oferece **dois modos de uso integrados** sobre o mesmo motor em Python 3.11+ (biblioteca padrão, sem dependências externas em tempo de execução):
 
-```bash
-git clone https://github.com/GutoD4C/verificador-versoes.git
-cd verificador-versoes
-./instalar.sh
-```
+- **Aplicativo Desktop nativo (`VerificadorDeVersoes.exe` / `verificador_gui.py`):** interface gráfica nativa Tkinter/ttk, **sem navegador e sem servidor HTTP local**, com pesquisa inteligente, menu suspenso filtrável por categoria, verificação em 1 clique, verificação da stack instalada, painel de CVEs e exportação de relatórios.
+- **CLI completa (`verificar-versoes` / `verificar_versoes.py`):** menu interativo no terminal, auditoria via `versoes.toml`, descoberta automática de ferramentas de desenvolvimento instaladas (`--instalados`), saída JSON (`--json`), anotações para GitHub Actions e atualização seletiva com confirmação explícita.
 
-O `instalar.sh` cria o comando `verificar-versoes` em `~/.local/bin`, sem precisar de sudo.
+---
 
-### Windows (10 ou 11)
+## Recursos e camadas de verificação
 
-1. Instale o **Python 3.11 ou superior** em <https://www.python.org/downloads/>. Na instalação, marque **"Add python.exe to PATH"**.
-2. Baixe o repositório: `git clone https://github.com/GutoD4C/verificador-versoes.git`. Se não tiver o Git, use **Code > Download ZIP** no GitHub e extraia a pasta.
-3. Abra o **PowerShell** na pasta do repositório e rode:
+| # | Camada / Recurso | Escopo | O que faz |
+| --- | --- | --- | --- |
+| 1 | **Interface Desktop Nativa (`.exe`)** | Windows / Linux / macOS | Janela nativa sem navegador com menu suspenso, busca instantânea (`endoflife`, `pypi:`, `npm:`), lista de lote, cards de status e exportação JSON/TXT |
+| 2 | **CLI Interativa e Automatizada** | Terminal / CI | Menu interativo, `--arquivo`, `--instalados`, `--json`, `--gui`, `--version` e códigos de saída (`0`, `1`, `2`) |
+| 3 | **Catálogo Online Dinâmico** | `endoflife.date`, PyPI, npm | Busca nomes oficiais, ciclos suportados, LTS e datas de EOL na hora; nada fica fixo ou obsoleto no código |
+| 4 | **Motor de Comparação SemVer / Ciclo** | Avaliador central | Identifica **atualização grande** (major), **correção disponível** (patch), **atualização intermediária** (minor), **EOL** e fim de suporte em menos de 180 dias |
+| 5 | **Auditoria de Vulnerabilidades (CVE)** | OSV + NVD (CPE) | Consulta vulnerabilidades conhecidas no **OSV** (PyPI/npm) e no **NVD** por CPE explícito (Python, PostgreSQL, Node.js, Git, Docker, Go, PHP, Ruby, Rust, .NET) |
+| 6 | **Descoberta da Stack Instalada** | PATH do sistema | Detecta automaticamente ferramentas de desenvolvimento instaladas sem listar bibliotecas internas ou pacotes genéricos do SO |
+| 7 | **Atualização Seletiva Segura** | `winget`, `apt`, `brew`, `npm` | Monta comandos seguros (sem `shell=True`) para ferramentas desatualizadas e exige confirmação explícita antes de executar |
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\instalar.ps1
-   ```
+---
 
-4. **Feche e abra o terminal** e rode `verificar-versoes`.
-
-O `instalar.ps1` coloca a pasta do repositório no PATH do usuário, sem precisar de administrador. Nessa pasta está o `verificar-versoes.cmd`, que é o comando em si. O parâmetro `-ExecutionPolicy Bypass` vale só para essa execução: o Windows bloqueia scripts do PowerShell por padrão.
-
-**Observações para Windows:**
-- **Terminal:** prefira o **Windows Terminal**, que é o padrão no Windows 11. As cores também funcionam no prompt antigo do Windows 10.
-- **Pasta do repositório:** não mova nem apague a pasta depois de instalar. Se mover, rode o `instalar.ps1` de novo na pasta nova.
-- **Sem instalar:** dá para rodar direto com `py verificar_versoes.py` dentro da pasta.
-- **Remover o comando:** apague a pasta do repositório da variável PATH do usuário (Configurações > Sistema > Sobre > Configurações avançadas do sistema > Variáveis de Ambiente).
-
-## Como usar
-
-Em qualquer pasta do terminal, rode **um único comando**:
-
-```bash
-verificar-versoes
-```
-
-### Dados sempre online
-
-Nada fica fixo no código. A cada execução, o programa busca nas fontes oficiais:
-- os nomes dos pacotes e a lista de pesquisa ([endoflife.date](https://endoflife.date), [PyPI](https://pypi.org), [npm](https://www.npmjs.com));
-- as versões com suporte, a mais recente, a LTS e o fim do suporte;
-- o exemplo de versão mostrado na pergunta.
-
-O código só guarda **quais** pacotes aparecem na biblioteca e em qual grupo. Se algum deixar de existir na fonte, ele some da lista automaticamente. Sem internet, o programa avisa e encerra.
-
-### Sem interação (arquivo `versoes.toml`)
-
-Para agendamentos e CI, use a lista fixa do arquivo:
-
-```bash
-verificar-versoes --arquivo        # verifica os pacotes do versoes.toml
-verificar-versoes --json           # o mesmo, em JSON
-verificar-versoes -c outro.toml    # outro arquivo
-```
-
-### Verificar os pacotes instalados
-
-Para descobrir automaticamente os pacotes do ambiente e comparar cada versão
-instalada com a publicação mais recente:
-
-```bash
-verificar-versoes --instalados
-verificar-versoes --instalados --json
-```
-
-No menu interativo, a mesma função aparece como a terceira opção:
+## Arquitetura e fluxo
 
 ```text
-1) Consultar a biblioteca (pacotes mais usados)
-2) Pesquisar diretamente
-3) Verificar ferramentas de desenvolvimento instaladas
+[Usuário]
+  ├──► VerificadorDeVersoes.exe (Tkinter/ttk · janela nativa, sem navegador)
+  └──► verificar-versoes (CLI interativa · --arquivo · --instalados · --json · --gui)
+                │
+                ▼
+      [Motor verificar_versoes.py (Python 3.11+ · stdlib)]
+        ├── Catálogo & Versões ──► HTTPS: endoflife.date · PyPI · npm (paralelo)
+        ├── Descoberta Local   ──► PATH: Python, PostgreSQL, Node.js, npm, Git, Docker, Go, PHP, Ruby, Rust, .NET
+        ├── Fragilidades (CVE) ──► HTTPS: OSV (PyPI/npm) + NVD/CPE (ferramentas)
+        └── Ações & Saída      ──► Tabela / Cards · JSON / TXT · GitHub Actions · Atualização confirmada
 ```
 
-Esse modo examina apenas ferramentas que interferem diretamente no ambiente de
-desenvolvimento: **Python, PostgreSQL, Node.js, npm, Git, Docker Engine, Go, PHP,
-Ruby, Rust e .NET**. Só entram no relatório as ferramentas realmente encontradas
-no computador; bibliotecas internas do Python e pacotes do sistema operacional não
-são listados.
+---
 
-Depois da verificação interativa, o programa permite selecionar individualmente as
-ferramentas desatualizadas. Antes de executar, mostra os comandos e exige uma segunda
-confirmação. São usados o gerenciador detectado (`apt`, Homebrew, winget ou npm) e o
-pacote proprietário do executável quando ele pode ser identificado com segurança.
-O gerenciador instala a melhor versão disponível nos repositórios configurados no
-sistema, que pode ser anterior à versão mais recente indicada pela fonte online.
+## Interface Desktop (`.exe`) e Modo CLI
 
-O relatório informa a **data-base** (data e hora da consulta) e as **fontes** usadas.
+### 1. Aplicativo Desktop (`.exe`, sem contato com navegador)
 
-Ao final, o **log de possíveis fragilidades** consulta o banco público
-[OSV](https://osv.dev) para versões completas de pacotes PyPI e npm e o
-[NVD](https://nvd.nist.gov) por CPE explícito para ferramentas como Python,
-PostgreSQL, Node.js e Git. Uma
-vulnerabilidade conhecida torna o resultado **CRÍTICO** e inclui o identificador,
-a severidade disponível e o link do registro. A mensagem “nenhuma vulnerabilidade
-conhecida” não garante que a versão esteja livre de falhas.
+- **Pesquisa + Menu Suspenso:** filtre por categoria (Linguagens, Bancos de dados, Frameworks, Infraestrutura, SOs), digite para filtrar instantaneamente o menu suspenso ou pesquise qualquer pacote direto no `endoflife.date`, `pypi:<pacote>` ou `npm:<pacote>`.
+- **Pré-visualização instantânea:** ao selecionar um pacote no menu suspenso, a versão mais recente (LTS ou estável) é consultada automaticamente e sugerida como exemplo.
+- **Verificação em 1 clique:** verifique um único pacote imediatamente, monte uma lista personalizada, abra qualquer `versoes.toml` ou audite todas as ferramentas de desenvolvimento instaladas na máquina.
+- **Painel de resultados e CVEs:** cards de resumo (`Total`, `OK`, `AVISO`, `CRÍTICO`, `CVEs`), tabela com destaque por severidade, painel de detalhes com alertas e vulnerabilidades (CVSS/CWE/link), exportação em `.json`/`.txt`, cópia de resumo e diálogo de atualização seletiva com confirmação explícita.
 
-Produtos consultados pelo `endoflife.date` não são associados automaticamente a
-um ecossistema OSV, pois uma correspondência apenas pelo nome poderia gerar falsos
-positivos. O log deixa essa limitação explícita. Versões incompletas (por exemplo,
-apenas `2`) também não são consultadas; informe a versão completa (`2.32.5`).
+### 2. Modo CLI (mantido integralmente)
 
-## Alertas
-
-| Nível | Quando | Exemplo |
-|---|---|---|
-| **CRÍTICO** | **atualização grande**: existe uma versão principal mais nova | PostgreSQL 16 → 18.6 |
-| **CRÍTICO** | **correção disponível** dentro da mesma versão | PostgreSQL 16.10 → 16.15 |
-| **CRÍTICO** | versão **sem suporte (EOL)** ou inválida | PostgreSQL 13 |
-| **AVISO** | atualização intermediária (PyPI/npm, ex.: 2.31 → 2.32.5); produto tem LTS e a versão não é LTS; suporte acaba em menos de 180 dias; fonte indisponível | |
-
-Para checar correções, informe a **versão completa** (ex.: `16.10`, e não só `16`).
-
-### Código de saída (para cron e CI)
-
-| Código | Significado |
-|---|---|
-| `0` | tudo OK |
-| `1` | há AVISO |
-| `2` | há CRÍTICO (atualização grande, correção disponível, EOL ou versão inválida) |
-
-## Configuração do modo `--arquivo` (`versoes.toml`)
-
-```toml
-[[pacote]]
-nome = "Node.js"     # nome no relatório
-fonte = "endoflife"  # endoflife | pypi | npm
-id = "nodejs"        # slug/nome na fonte
-definida = "26"      # ciclo ("26") ou versão exata ("26.13.0")
+```bash
+verificar-versoes                  # menu interativo no terminal
+verificar-versoes --gui            # abre a interface desktop nativa
+verificar-versoes --arquivo        # verifica os pacotes do versoes.toml
+verificar-versoes -c outro.toml    # verifica outro arquivo TOML
+verificar-versoes --instalados     # descobre e verifica ferramentas instaladas
+verificar-versoes --instalados --json
+verificar-versoes --version
 ```
 
-Os slugs do endoflife.date estão em <https://endoflife.date/api/v1/products/>. Alguns exemplos: `python`, `postgresql`, `nodejs`, `django`, `docker-engine`, `nginx`, `redis`, `mysql`, `ubuntu`.
+### Alertas e códigos de saída (cron e CI)
 
-Só o endoflife.date informa LTS. Pacotes com fonte `pypi` ou `npm` mostram a estável mais recente, marcada como "sem LTS". Se o produto existir no endoflife.date, prefira essa fonte, como já é feito com o Django.
+| Nível | Código de saída | Quando ocorre | Exemplo |
+| --- | --- | --- | --- |
+| **OK** | `0` | Versão em dia, suportada e sem vulnerabilidades conhecidas | Node.js `26.13.0` |
+| **AVISO** | `1` | Atualização intermediária (PyPI/npm), versão não-LTS, EOL em `< 180` dias ou fonte indisponível | `requests 2.31 → 2.32.5` |
+| **CRÍTICO** | `2` | Atualização grande, correção disponível, versão EOL/inválida ou **CVE conhecida (OSV/NVD)** | PostgreSQL `16 → 18.6` ou `16.10 → 16.15` |
 
-## Testes
+> Para verificar correções de patch e CVEs (OSV/NVD), informe a **versão completa** (ex.: `16.10` ou `2.32.5`, e não apenas `16` ou `2`).
+
+---
+
+## Segurança e privacidade
+
+A política de segurança completa está documentada em [SECURITY.md](SECURITY.md):
+
+- **Sem navegador e sem porta local:** o app desktop roda como janela nativa do sistema operacional, eliminando superfícies de ataque de servidores HTTP locais.
+- **Consultas exclusivamente HTTPS:** sem telemetria e sem envio de dados pessoais; apenas os identificadores consultados são enviados às APIs oficiais.
+- **Atualizações sempre confirmadas:** comandos de upgrade (`winget`, `apt-get`, `brew`, `npm`) são montados em lista de argumentos (sem `shell=True`) e exigem confirmação explícita antes de rodar.
+- **Relato responsável:** nunca abra issue pública para falhas de segurança — siga as instruções de [SECURITY.md](SECURITY.md).
+
+---
+
+## Estrutura do repositório
+
+| Caminho | Conteúdo |
+| --- | --- |
+| [`VERSION`](VERSION) / [`CHANGELOG.md`](CHANGELOG.md) | Versionamento SemVer (`1.3.0`) e histórico de lançamentos |
+| [`LICENSE`](LICENSE) / [`SECURITY.md`](SECURITY.md) | Licença MIT (Gustavo Ribeiro) e política de segurança |
+| [`verificar_versoes.py`](verificar_versoes.py) | Motor principal, consultas online (endoflife/PyPI/npm/OSV/NVD), CLI interativa e modo automatizado |
+| [`verificador_gui.py`](verificador_gui.py) | Interface Desktop nativa Tkinter/ttk (sem navegador) + helpers testáveis offline |
+| [`test_verificar_versoes.py`](test_verificar_versoes.py) | Suíte de testes unitários offline (motor + helpers GUI + sincronização de versão) |
+| [`versoes.toml`](versoes.toml) | Manifesto de exemplo para verificação em lote (`--arquivo` ou botão Abrir na GUI) |
+| [`build_exe.ps1`](build_exe.ps1) / [`verificador_versoes.spec`](verificador_versoes.spec) | Script PowerShell e especificação PyInstaller para gerar `VerificadorDeVersoes.exe` |
+| [`instalar.sh`](instalar.sh) / [`instalar.ps1`](instalar.ps1) / [`verificar-versoes.cmd`](verificar-versoes.cmd) | Instaladores do comando `verificar-versoes` no Linux/macOS e Windows |
+| [`.github/workflows/build-exe.yml`](.github/workflows/build-exe.yml) | Pipeline CI/CD Windows que testa, compila os `.exe` e publica nas Releases |
+| [`assets/banner.svg`](assets/banner.svg) | Banner visual do repositório |
+| [`docs/README.md`](docs/README.md) | Índice de documentação operacional |
+
+---
+
+## Validação local, compilação do `.exe` e implantação
+
+### 1. Executar testes offline (Python 3.11+)
 
 ```bash
 python3 -m unittest -v
 ```
 
-Os testes rodam offline e cobrem a lógica de comparação.
+### 2. Instalar a CLI (Linux, macOS e Windows)
 
-## Histórico de alterações
+- **Linux / macOS:**
+  ```bash
+  git clone https://github.com/GutoD4C/verificador-versoes.git
+  cd verificador-versoes
+  ./instalar.sh
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  git clone https://github.com/GutoD4C/verificador-versoes.git
+  cd verificador-versoes
+  powershell -ExecutionPolicy Bypass -File .\instalar.ps1
+  ```
 
-### 1.2.1
+### 3. Compilar o aplicativo `.exe` no Windows (sem navegador)
 
-- Log de vulnerabilidades resumido a uma CVE por ferramenta, com descrição de
-  uma linha; os detalhes completos continuam disponíveis em `--json`.
-- Corrigida a atualização via `apt` para incluir os pacotes instalados da ferramenta,
-  incluindo servidor e cliente do PostgreSQL.
-- Adicionada a seleção `t` para atualizar todas as ferramentas oferecidas.
+No Windows com Python 3.11+:
 
-### 1.2.0
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build_exe.ps1
+```
 
-- Adicionada consulta NVD/CPE para ferramentas sem ecossistema OSV, incluindo
-  CVE, severidade, pontuação CVSS, CWE, fonte e link.
-- Adicionada seleção interativa de ferramentas desatualizadas e confirmação dos
-  comandos antes de atualizar pelo gerenciador detectado.
+Isso gera `dist\VerificadorDeVersoes.exe` (executável único, janela nativa sem console e sem navegador). Para gerar também o executável de linha de comando (`dist\verificar-versoes-cli.exe`), use:
 
-### 1.1.0
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build_exe.ps1 -IncluirCLI
+```
 
-- Adicionado `--instalados` para descobrir e verificar linguagens, bancos de dados
-  e ferramentas que compõem o ambiente de desenvolvimento.
-- O modo pode ser combinado com `--json` e informa falhas de descoberta sem
-  interromper os demais ecossistemas.
+Ao publicar uma tag `v*` no GitHub, o workflow [`.github/workflows/build-exe.yml`](.github/workflows/build-exe.yml) compila automaticamente os executáveis em `windows-latest` e os anexa à Release.
 
-### 1.0.1
+---
 
-- Adicionada consulta de vulnerabilidades conhecidas no OSV para versões completas
-  de pacotes PyPI e npm.
-- Adicionado o “Log de possíveis fragilidades (OSV)” ao final do relatório, com
-  identificador, severidade, resumo e link da vulnerabilidade.
-- Vulnerabilidades conhecidas agora definem o status e o código de saída como
-  **CRÍTICO**.
-- As fragilidades também são incluídas na saída JSON e nas anotações do GitHub
-  Actions.
-- Consultas sem correspondência segura no OSV, versões incompletas e falhas de
-  conexão são informadas explicitamente sem gerar falsos positivos.
-- Adicionada a opção `--version` e atualizado o identificador enviado nas consultas
-  HTTP para `verificador-versoes/1.0.1`.
-- Adicionados testes offline para severidade, preenchimento das fragilidades,
-  versões incompletas e versão do programa.
+## Documentação
+
+Consulte o índice em [docs/README.md](docs/README.md):
+
+- [Política de Segurança (`SECURITY.md`)](SECURITY.md)
+- [Histórico de Alterações (`CHANGELOG.md`)](CHANGELOG.md)
+- [Exemplo de configuração (`versoes.toml`)](versoes.toml)
+
+---
+
+## Licença
+
+Este projeto é licenciado sob a **Licença MIT** — `Copyright (c) 2026 Gustavo Ribeiro`. Consulte o texto completo em [`LICENSE`](LICENSE).

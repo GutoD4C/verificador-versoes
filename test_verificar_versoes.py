@@ -1,14 +1,26 @@
-"""Testes offline da lógica de comparação. Rodar: python3 -m unittest -v"""
+"""Testes offline da lógica de comparação e dos helpers da GUI. Rodar: python3 -m unittest -v"""
 import datetime as dt
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from verificador_gui import (
+    CATEGORIA_TODAS,
+    catalogo_offline_padrao,
+    extrair_categorias,
+    filtrar_itens_dropdown,
+    formatar_relatorio_texto,
+    formatar_rotulo_item,
+    montar_plano_atualizacoes,
+    resumir_resultados,
+    validar_versao_texto,
+)
 from verificar_versoes import (AVISO, CATALOGO, CRITICO, OK, VERSAO, Ciclo, Fragilidade, Item,
                                Resultado, avaliar, comparar, consultar_fragilidades,
                                comando_atualizacao, descobrir_pacotes_instalados,
-                               detectar_ferramenta, fragilidades_nvd, normalizar,
-                               modo_interativo,
-                               pesquisar, severidade_osv, tela_inicio, versao)
+                               detectar_ferramenta, fragilidades_nvd, main, normalizar,
+                               modo_interativo, pesquisar, serializar_resultados,
+                               severidade_osv, tela_inicio, versao)
 
 HOJE = dt.date(2026, 11, 4)
 NODE = [
@@ -29,7 +41,9 @@ def mensagens(res):
 
 class TestVersao(unittest.TestCase):
     def test_versao_do_programa(self):
-        self.assertEqual(VERSAO, "1.2.1")
+        self.assertEqual(VERSAO, "1.3.0")
+        arquivo_version = Path(__file__).resolve().with_name("VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual(VERSAO, arquivo_version)
 
     def test_extrai_versao(self):
         self.assertEqual(versao("18.6"), (18, 6))
@@ -248,6 +262,67 @@ class TestPacotesInstalados(unittest.TestCase):
         descobrir.return_value = (instalados, ["aviso"])
         self.assertEqual(modo_interativo(), AVISO)
         executar.assert_called_once_with(instalados, instalados=True, avisos=["aviso"])
+
+
+class TestInterfaceDesktopHelpers(unittest.TestCase):
+    def test_catalogo_offline_padrao_cobre_catalogo(self):
+        itens = catalogo_offline_padrao()
+        self.assertEqual(len(itens), len(CATALOGO))
+        categorias = extrair_categorias(itens)
+        self.assertEqual(categorias[0], CATEGORIA_TODAS)
+        self.assertIn("Bancos de dados", categorias)
+
+    def test_filtrar_itens_dropdown_por_categoria_e_termo(self):
+        itens = catalogo_offline_padrao()
+        bancos = filtrar_itens_dropdown(itens, categoria="Bancos de dados")
+        self.assertTrue(bancos)
+        self.assertTrue(all(i.categoria == "Bancos de dados" for i in bancos))
+        pg = filtrar_itens_dropdown(itens, categoria="Bancos de dados", termo="postgres")
+        self.assertEqual(pg[0].ident, "postgresql")
+        self.assertIn("PostgreSQL", formatar_rotulo_item(pg[0]))
+
+    def test_validar_versao_texto(self):
+        self.assertEqual(validar_versao_texto(" v26.13.0 "), "26.13.0")
+        self.assertEqual(validar_versao_texto("18"), "18")
+        self.assertIsNone(validar_versao_texto("18.x"))
+        self.assertIsNone(validar_versao_texto(""))
+
+    def test_resumo_relatorio_e_serializacao(self):
+        r_ok = Resultado("Node.js", "endoflife.date", (26, 13, 0), (26, 13, 0), lts=True)
+        r_crit = Resultado(
+            "requests", "PyPI", (2, 32, 3), (2, 32, 5),
+            alertas=[(CRITICO, "CORREÇÃO disponível: 2.32.3 → 2.32.5")],
+            fragilidades=[Fragilidade("CVE-2026-1234", "Falha teste", severidade="HIGH")],
+        )
+        resumo = resumir_resultados([r_ok, r_crit])
+        self.assertEqual(resumo, {"total": 2, "ok": 1, "aviso": 0, "critico": 1, "cves": 1})
+
+        txt = formatar_relatorio_texto([r_ok, r_crit], "08/12/2026 15:00", "Definida")
+        self.assertIn("Verificador de Versões v1.3.0", txt)
+        self.assertIn("CVE-2026-1234", txt)
+
+        dados = serializar_resultados([r_ok, r_crit], "08/12/2026 15:00", "manual")
+        self.assertEqual(dados["versao_ferramenta"], VERSAO)
+        self.assertEqual(len(dados["pacotes"]), 2)
+
+    @patch("verificador_gui.comando_atualizacao", return_value=["winget", "upgrade", "--id", "OpenJS.NodeJS.LTS", "--exact"])
+    def test_montar_plano_atualizacoes_filtra_atrasados(self, _cmd):
+        pacotes = [
+            {"nome": "Node.js", "fonte": "endoflife", "id": "nodejs", "definida": "24.0.0"},
+            {"nome": "Python", "fonte": "endoflife", "id": "python", "definida": "3.15.0"},
+        ]
+        resultados = [
+            Resultado("Node.js", "endoflife.date", (24, 0, 0), (26, 13, 0), lts=True),
+            Resultado("Python", "endoflife.date", (3, 15, 0), (3, 15, 0)),
+        ]
+        plano = montar_plano_atualizacoes(pacotes, resultados)
+        self.assertEqual(len(plano), 1)
+        self.assertEqual(plano[0][0]["id"], "nodejs")
+
+    @patch("verificador_gui.iniciar_gui", return_value=0)
+    def test_cli_flag_gui_inicia_interface_desktop(self, iniciar):
+        self.assertEqual(main(["--gui"]), 0)
+        iniciar.assert_called_once_with()
 
 
 if __name__ == "__main__":

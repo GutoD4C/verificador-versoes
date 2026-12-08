@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="VERSION"><strong>Versão 1.3.1</strong></a> ·
+  <a href="VERSION"><strong>Versão 1.3.2</strong></a> ·
   <a href="LICENSE"><strong>Licença MIT</strong></a> ·
   <a href="SECURITY.md"><strong>Política de Segurança</strong></a> ·
   <a href="docs/README.md"><strong>Documentação</strong></a> ·
@@ -108,7 +108,7 @@ A política de segurança completa está documentada em [SECURITY.md](SECURITY.m
 
 | Caminho | Conteúdo |
 | --- | --- |
-| [`VERSION`](VERSION) / [`CHANGELOG.md`](CHANGELOG.md) | Versionamento SemVer (`1.3.1`) e histórico de lançamentos |
+| [`VERSION`](VERSION) / [`CHANGELOG.md`](CHANGELOG.md) | Versionamento SemVer (`1.3.2`) e histórico de lançamentos |
 | [`LICENSE`](LICENSE) / [`SECURITY.md`](SECURITY.md) | Licença MIT (Gustavo Ribeiro) e política de segurança |
 | [`verificar_versoes.py`](verificar_versoes.py) | Motor principal, consultas online (endoflife/PyPI/npm/OSV/NVD), CLI interativa e modo automatizado |
 | [`verificador_gui.py`](verificador_gui.py) | Interface Desktop nativa Tkinter/ttk (sem navegador) + helpers testáveis offline |
@@ -157,7 +157,7 @@ python3 -m unittest -v
 - **Linux Debian/Ubuntu (`.deb` com GUI + CLI + atalho no menu):**
   ```bash
   ./build_deb.sh
-  sudo apt install ./dist/verificador-versoes_1.3.1_all.deb
+  sudo apt install ./dist/verificador-versoes_1.3.2_all.deb
   ```
   Instala automaticamente `python3-tk`, os comandos `verificar-versoes` (CLI) e `verificador-versoes-gui` (Desktop) e o atalho **Verificador de Versões** no menu de aplicativos.
 

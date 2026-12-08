@@ -2,6 +2,11 @@
 
 Todas as alterações relevantes do **Verificador de Versões** são registradas neste arquivo seguindo [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [1.3.2] — 2026-12-08
+
+### Corrigido
+- **Captura de código de saída no `build_exe.ps1`:** redirecionada a saída de `Invoke-Python` para `Out-Host` para evitar que linhas de `stdout` dos testes contaminassem o valor retornado de `$LASTEXITCODE` no PowerShell.
+
 ## [1.3.1] — 2026-12-08
 
 ### Adicionado

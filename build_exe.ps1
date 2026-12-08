@@ -24,11 +24,11 @@ function Invoke-Python {
         [string[]]$Argumentos
     )
     if ($UsarLauncherPy) {
-        & $Binario -3 @Argumentos
+        & $Binario -3 @Argumentos | Out-Host
     } else {
-        & $Binario @Argumentos
+        & $Binario @Argumentos | Out-Host
     }
-    return $LASTEXITCODE
+    return [int]$LASTEXITCODE
 }
 
 try {

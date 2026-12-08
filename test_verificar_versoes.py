@@ -41,7 +41,7 @@ def mensagens(res):
 
 class TestVersao(unittest.TestCase):
     def test_versao_do_programa(self):
-        self.assertEqual(VERSAO, "1.3.1")
+        self.assertEqual(VERSAO, "1.3.2")
         arquivo_version = Path(__file__).resolve().with_name("VERSION").read_text(encoding="utf-8").strip()
         self.assertEqual(VERSAO, arquivo_version)
 
@@ -298,7 +298,7 @@ class TestInterfaceDesktopHelpers(unittest.TestCase):
         self.assertEqual(resumo, {"total": 2, "ok": 1, "aviso": 0, "critico": 1, "cves": 1})
 
         txt = formatar_relatorio_texto([r_ok, r_crit], "08/12/2026 15:00", "Definida")
-        self.assertIn("Verificador de Versões v1.3.1", txt)
+        self.assertIn("Verificador de Versões v1.3.2", txt)
         self.assertIn("CVE-2026-1234", txt)
 
         dados = serializar_resultados([r_ok, r_crit], "08/12/2026 15:00", "manual")

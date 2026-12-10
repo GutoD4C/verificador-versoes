@@ -46,7 +46,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSAO = "1.3.2"
+VERSAO = "1.3.3"
 USER_AGENT = f"verificador-versoes/{VERSAO}"
 TIMEOUT = 15  # segundos por consulta
 DIAS_AVISO_EOL = 180  # avisa quando o fim do suporte estiver a menos disso
@@ -130,16 +130,52 @@ def ciclo_de(v: tuple[int, ...] | None, ciclos: list[Ciclo]) -> Ciclo | None:
 # --------------------------------------------------------------------------- #
 # Fontes de "versão mais recente"
 # --------------------------------------------------------------------------- #
+HOSTS_PERMITIDOS = frozenset({
+    "endoflife.date",
+    "pypi.org",
+    "registry.npmjs.org",
+    "api.osv.dev",
+    "services.nvd.nist.gov",
+})
+
+
+def validar_url_https(url: str) -> str:
+    """Garante esquema HTTPS e host oficial permitido antes de abrir a conexão."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in HOSTS_PERMITIDOS:
+        raise ValueError(f"URL não permitida: {url!r}")
+    if parsed.username or parsed.password:
+        raise ValueError("URL com credenciais embutidas não é permitida.")
+    return url
+
+
+def codificar_identificador(ident: str, permitir_escopo: bool = False) -> str:
+    """Valida e codifica identificadores de pacote para uso seguro em caminhos de URL."""
+    texto = str(ident).strip()
+    if (not texto or ".." in texto or "?" in texto or "#" in texto
+            or "\\" in texto or any(c.isspace() for c in texto)):
+        raise ValueError(f"Identificador de pacote inválido: {ident!r}")
+    if permitir_escopo:
+        if texto.startswith("/") or texto.endswith("/") or "//" in texto:
+            raise ValueError(f"Identificador de pacote inválido: {ident!r}")
+        return urllib.parse.quote(texto, safe="@/")
+    if "/" in texto:
+        raise ValueError(f"Identificador de pacote inválido: {ident!r}")
+    return urllib.parse.quote(texto, safe="")
+
+
 def buscar_json(url: str):
+    validar_url_https(url)
     req = urllib.request.Request(
         url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
     )
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # nosec B310
         return json.load(resp)
 
 
 def ciclos_endoflife(produto: str) -> list[Ciclo]:
-    dados = buscar_json(f"https://endoflife.date/api/v1/products/{produto}/")
+    slug = codificar_identificador(produto)
+    dados = buscar_json(f"https://endoflife.date/api/v1/products/{slug}/")
     ciclos = []
     for r in dados["result"]["releases"]:
         nome = versao(r.get("name"))
@@ -157,7 +193,8 @@ def ciclos_endoflife(produto: str) -> list[Ciclo]:
 
 def ciclos_pypi(pacote: str) -> list[Ciclo]:
     """Agrupa as versões estáveis do PyPI por versão maior (ignora pré-lançamentos e yanked)."""
-    dados = buscar_json(f"https://pypi.org/pypi/{pacote}/json")
+    slug = codificar_identificador(pacote)
+    dados = buscar_json(f"https://pypi.org/pypi/{slug}/json")
     por_maior: dict[tuple[int, ...], tuple[int, ...]] = {}
     for texto, arquivos in dados.get("releases", {}).items():
         if not re.fullmatch(r"\d+(\.\d+)*", texto):
@@ -173,7 +210,8 @@ def ciclos_pypi(pacote: str) -> list[Ciclo]:
 
 def ciclos_npm(pacote: str) -> list[Ciclo]:
     """npm: usa a tag 'latest' (versão estável mais recente)."""
-    dados = buscar_json(f"https://registry.npmjs.org/{pacote}/latest")
+    slug = codificar_identificador(pacote, permitir_escopo=True)
+    dados = buscar_json(f"https://registry.npmjs.org/{slug}/latest")
     v = versao(dados.get("version"))
     return [Ciclo(nome=v[:1], ultima=v)] if v else []
 
@@ -471,13 +509,14 @@ def anotar_github(resultados: list[Resultado], data_base: str) -> None:
 # Verificação (comum aos dois modos)
 # --------------------------------------------------------------------------- #
 def _post_json(url: str, dados: dict):
+    validar_url_https(url)
     corpo = json.dumps(dados).encode("utf-8")
     req = urllib.request.Request(
         url, data=corpo, method="POST",
         headers={"User-Agent": USER_AGENT, "Accept": "application/json",
                  "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # nosec B310
         return json.load(resp)
 
 
@@ -689,11 +728,12 @@ TIPO_REGISTRO = {"pypi": "Biblioteca Python", "npm": "Biblioteca JavaScript"}
 
 def nome_no_registro(fonte: str, nome: str) -> str | None:
     """Nome oficial do pacote no PyPI/npm, ou None se não existir (consulta online)."""
-    url = {"pypi": f"https://pypi.org/pypi/{nome}/json",
-           "npm": f"https://registry.npmjs.org/{nome}/latest"}[fonte]
     try:
+        slug = codificar_identificador(nome, permitir_escopo=(fonte == "npm"))
+        url = {"pypi": f"https://pypi.org/pypi/{slug}/json",
+               "npm": f"https://registry.npmjs.org/{slug}/latest"}[fonte]
         dados = buscar_json(url)
-    except ERROS_REDE:
+    except (*ERROS_REDE, ValueError):
         return None
     return (dados.get("info", {}).get("name") if fonte == "pypi" else dados.get("name")) or nome
 

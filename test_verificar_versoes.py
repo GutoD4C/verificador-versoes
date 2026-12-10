@@ -16,11 +16,12 @@ from verificador_gui import (
     validar_versao_texto,
 )
 from verificar_versoes import (AVISO, CATALOGO, CRITICO, OK, VERSAO, Ciclo, Fragilidade, Item,
-                               Resultado, avaliar, comparar, consultar_fragilidades,
+                               Resultado, _post_json, avaliar, buscar_json,
+                               codificar_identificador, comparar, consultar_fragilidades,
                                comando_atualizacao, descobrir_pacotes_instalados,
                                detectar_ferramenta, fragilidades_nvd, main, normalizar,
                                modo_interativo, pesquisar, serializar_resultados,
-                               severidade_osv, tela_inicio, versao)
+                               severidade_osv, tela_inicio, validar_url_https, versao)
 
 HOJE = dt.date(2026, 11, 4)
 NODE = [
@@ -41,7 +42,7 @@ def mensagens(res):
 
 class TestVersao(unittest.TestCase):
     def test_versao_do_programa(self):
-        self.assertEqual(VERSAO, "1.3.2")
+        self.assertEqual(VERSAO, "1.3.3")
         arquivo_version = Path(__file__).resolve().with_name("VERSION").read_text(encoding="utf-8").strip()
         self.assertEqual(VERSAO, arquivo_version)
 
@@ -298,7 +299,7 @@ class TestInterfaceDesktopHelpers(unittest.TestCase):
         self.assertEqual(resumo, {"total": 2, "ok": 1, "aviso": 0, "critico": 1, "cves": 1})
 
         txt = formatar_relatorio_texto([r_ok, r_crit], "08/12/2026 15:00", "Definida")
-        self.assertIn("Verificador de Versões v1.3.2", txt)
+        self.assertIn(f"Verificador de Versões v{VERSAO}", txt)
         self.assertIn("CVE-2026-1234", txt)
 
         dados = serializar_resultados([r_ok, r_crit], "08/12/2026 15:00", "manual")
@@ -323,6 +324,39 @@ class TestInterfaceDesktopHelpers(unittest.TestCase):
     def test_cli_flag_gui_inicia_interface_desktop(self, iniciar):
         self.assertEqual(main(["--gui"]), 0)
         iniciar.assert_called_once_with()
+
+
+class TestSegurancaRede(unittest.TestCase):
+    def test_validar_url_https_aceita_fontes_oficiais(self):
+        self.assertEqual(
+            validar_url_https("https://endoflife.date/api/v1/products/python/"),
+            "https://endoflife.date/api/v1/products/python/",
+        )
+        self.assertEqual(
+            validar_url_https("https://api.osv.dev/v1/query"),
+            "https://api.osv.dev/v1/query",
+        )
+
+    def test_validar_url_https_rejeita_esquemas_e_hosts_nao_oficiais(self):
+        for url_invalida in (
+            "http://endoflife.date/api/v1/products/",
+            "file:///etc/passwd",
+            "https://evil.example.com/api",
+            "https://user:pass@pypi.org/pypi/requests/json",
+        ):
+            with self.assertRaises(ValueError):
+                validar_url_https(url_invalida)
+            with self.assertRaises(ValueError):
+                buscar_json(url_invalida)
+            with self.assertRaises(ValueError):
+                _post_json(url_invalida, {})
+
+    def test_codificar_identificador_bloqueia_path_traversal(self):
+        self.assertEqual(codificar_identificador("requests"), "requests")
+        self.assertEqual(codificar_identificador("@types/node", permitir_escopo=True), "@types/node")
+        for invalido in ("", "../etc/passwd", "pkg?x=1", "pkg#frag", "pkg name", "a/b"):
+            with self.assertRaises(ValueError):
+                codificar_identificador(invalido)
 
 
 if __name__ == "__main__":

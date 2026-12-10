@@ -2,6 +2,16 @@
 
 Todas as alterações relevantes do **Verificador de Versões** são registradas neste arquivo seguindo [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/).
 
+## [1.3.3] — 2026-12-10
+
+### Segurança
+- **Validação estrita de URLs HTTPS e lista de hosts oficiais (`validar_url_https`):** todas as requisições de `buscar_json` e `_post_json` agora validam explicitamente esquema `https://`, ausência de credenciais embutidas e host permitido (`endoflife.date`, `pypi.org`, `registry.npmjs.org`, `api.osv.dev` e `services.nvd.nist.gov`).
+- **Sanitização e codificação de identificadores de pacote (`codificar_identificador`):** impede *path traversal* (`..`), *query/fragment injection* (`?`, `#`) e espaços nos identificadores interpolados em URLs de consulta.
+- **Testes unitários de segurança (`TestSegurancaRede`):** cobertura offline para rejeição de esquemas não-HTTPS, hosts externos e identificadores malformados.
+
+### Documentação
+- Incluído `build_deb.sh` no escopo formal de [`SECURITY.md`](SECURITY.md).
+
 ## [1.3.2] — 2026-12-08
 
 ### Corrigido

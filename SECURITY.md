@@ -57,5 +57,5 @@ Use um dos canais privados abaixo:
 
 ## 5. Escopo
 
-- **Dentro do escopo:** motor CLI (`verificar_versoes.py`), interface desktop nativa (`verificador_gui.py`), scripts de instalação e empacotamento (`instalar.sh`, `instalar.ps1`, `build_exe.ps1`, `verificador_versoes.spec`) e workflow de build (`.github/workflows/build-exe.yml`).
+- **Dentro do escopo:** motor CLI (`verificar_versoes.py`), interface desktop nativa (`verificador_gui.py`), scripts de instalação e empacotamento (`instalar.sh`, `instalar.ps1`, `build_exe.ps1`, `build_deb.sh`, `verificador_versoes.spec`) e workflow de build (`.github/workflows/build-exe.yml`).
 - **Fora do escopo:** indisponibilidade ou dados incorretos publicados pelas APIs públicas externas (`endoflife.date`, PyPI, npm, OSV, NVD), vulnerabilidades nos gerenciadores de pacotes do sistema operacional ou no próprio runtime do sistema host.

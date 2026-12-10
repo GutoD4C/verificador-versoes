@@ -44,6 +44,6 @@ Gera `dist\VerificadorDeVersoes.exe` (janela nativa sem console e sem navegador)
 No Linux (Debian/Ubuntu):
 ```bash
 ./build_deb.sh
-sudo apt install ./dist/verificador-versoes_1.3.2_all.deb
+sudo apt install ./dist/verificador-versoes_1.3.3_all.deb
 ```
-Gera `dist/verificador-versoes_1.3.2_all.deb` com CLI (`verificar-versoes`), GUI (`verificador-versoes-gui`), ícone e atalho `.desktop`.
+Gera `dist/verificador-versoes_1.3.3_all.deb` com CLI (`verificar-versoes`), GUI (`verificador-versoes-gui`), ícone e atalho `.desktop`.
